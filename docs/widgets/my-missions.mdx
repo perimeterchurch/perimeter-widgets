@@ -104,7 +104,9 @@ authenticated, and a bare `<img src>` cannot send the bearer token — that is
 why the widget no longer points an `<img>` at the public mission-trip-finder
 participant-photo route, which serves published trips only and so misses the
 leaders of past trips. Most leaders have no photo on file; the route 404s, the
-hook returns null, and the avatar stays a plain muted circle.
+hook returns null, and the avatar stays a plain muted circle. Because the
+photo is a `blob:` URL, a host page with a strict Content Security Policy must
+allow `img-src blob:` (see the embed guide).
 
 See `docs/domains/missions.md` in perimeter-api for the full business rules —
 including that `past` is drawn on the campaign's close date rather than the

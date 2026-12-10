@@ -22,7 +22,16 @@ function LeaderAvatar({ pledgeId }: { pledgeId: number }): React.JSX.Element {
   return src === null ? (
     <span aria-hidden className="size-12 shrink-0 rounded-full bg-muted" />
   ) : (
-    <img src={src} alt="" className="size-12 shrink-0 rounded-full bg-muted object-cover" />
+    <img
+      src={src}
+      alt=""
+      className="size-12 shrink-0 rounded-full bg-muted object-cover"
+      // A host CSP without `img-src blob:` refuses the object URL; leave the
+      // muted circle rather than a broken-image icon.
+      onError={(event) => {
+        event.currentTarget.style.visibility = 'hidden';
+      }}
+    />
   );
 }
 

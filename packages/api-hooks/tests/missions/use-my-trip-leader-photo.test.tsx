@@ -16,6 +16,8 @@ function wrap(qc = new QueryClient()) {
   );
 }
 
+const QUERY_KEY = ['my-trip-leader-photo', 9101];
+
 const createObjectURL = vi.fn((_: Blob) => 'blob:leader-photo');
 const revokeObjectURL = vi.fn();
 
@@ -42,18 +44,26 @@ describe('useMyTripLeaderPhoto', () => {
 
   it('is null for a leader with no photo (404)', async () => {
     mockFetch.mockResolvedValue(new Response(null, { status: 404 }));
-    const { result } = renderHook(() => useMyTripLeaderPhoto(9101), { wrapper: wrap() });
+    const qc = new QueryClient();
+    const { result } = renderHook(() => useMyTripLeaderPhoto(9101), { wrapper: wrap(qc) });
 
-    await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+    // Wait for the query to settle, not just for the request to start.
+    await waitFor(() => expect(qc.getQueryState(QUERY_KEY)?.status).toBe('success'));
+    expect(qc.getQueryData(QUERY_KEY)).toBeNull();
     expect(result.current).toBeNull();
     expect(createObjectURL).not.toHaveBeenCalled();
   });
 
   it('is null, not an error, when the request fails, and does not retry', async () => {
     mockFetch.mockResolvedValue(new Response(null, { status: 500 }));
-    const { result } = renderHook(() => useMyTripLeaderPhoto(9101), { wrapper: wrap() });
+    const qc = new QueryClient();
+    const { result } = renderHook(() => useMyTripLeaderPhoto(9101), { wrapper: wrap(qc) });
 
-    await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+    // With React Query's default retries the query would still be pending
+    // (first retry after ~1s), so reaching 'error' here proves retry: false.
+    await waitFor(() => expect(qc.getQueryState(QUERY_KEY)?.status).toBe('error'), {
+      timeout: 500,
+    });
     expect(result.current).toBeNull();
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
