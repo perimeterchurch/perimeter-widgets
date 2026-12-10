@@ -10,45 +10,61 @@ export function makeWidgetQueryClient(): QueryClient {
   });
 }
 
-/**
- * `resetOnSubjectChange` is for widgets that may read a member's own data
- * (`auth: 'required'` or `'optional'`). Public widgets leave it off so a
- * sign-in change elsewhere on the page never touches them.
- */
+/** For `auth: 'none'` widgets: one client for the life of the mount. */
 export function QueryProvider(props: {
   client: QueryClient;
-  resetOnSubjectChange?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
+  return <QueryClientProvider client={props.client}>{props.children}</QueryClientProvider>;
+}
+
+/**
+ * For widgets that may hold a member's own data (`auth: 'required'` or
+ * `'optional'`): one QueryClient and one widget tree per signed-in person.
+ *
+ * When the person changes (sign-out, or a different account signing in on the
+ * same open page) the old client's requests are cancelled and its cache
+ * cleared, and the widget remounts on a fresh client. Remounting matters as
+ * much as the cache: widgets copy member data into their own state (event
+ * registration prefills the member's contact details), and only a remount
+ * clears that. A token refresh for the same person changes nothing.
+ *
+ * Must sit outside AuthGate: a required widget's children unmount on sign-out,
+ * and anything tracking the person inside them would miss the change.
+ */
+export function SubjectScopedQueryProvider(props: {
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const subject = useAuthSubject();
+  const [scoped, setScoped] = React.useState(() => ({
+    subject,
+    client: makeWidgetQueryClient(),
+  }));
+
+  let current = scoped;
+  if (scoped.subject !== subject) {
+    current = { subject, client: makeWidgetQueryClient() };
+    setScoped(current);
+  }
+
+  const previous = React.useRef(current.client);
+  React.useEffect(() => {
+    const old = previous.current;
+    previous.current = current.client;
+    if (old !== current.client) discard(old);
+  }, [current.client]);
+
+  // Nothing one member fetched outlives the widget.
+  React.useEffect(() => () => discard(previous.current), []);
+
   return (
-    <QueryClientProvider client={props.client}>
-      {props.resetOnSubjectChange ? <SubjectCacheReset client={props.client} /> : null}
-      {props.children}
+    <QueryClientProvider client={current.client}>
+      <React.Fragment key={current.subject ?? 'signed-out'}>{props.children}</React.Fragment>
     </QueryClientProvider>
   );
 }
 
-/**
- * Drops everything cached for one signed-in person when the person changes:
- * sign-out, or a different account signing in on the same open page. In-flight
- * requests are abandoned, unused cache entries removed, and the queries still
- * on screen reset and refetch under the new sign-in. The widget is not
- * remounted, so what a visitor has typed survives. A token refresh for the
- * same person keeps the cache.
- */
-function SubjectCacheReset({ client }: { client: QueryClient }): null {
-  const subject = useAuthSubject();
-  const last = React.useRef(subject);
-
-  // Layout effect: the reset lands before the browser paints the new sign-in.
-  React.useLayoutEffect(() => {
-    if (last.current === subject) return;
-    last.current = subject;
-    void client.cancelQueries();
-    client.removeQueries({ type: 'inactive' });
-    client.getMutationCache().clear();
-    void client.resetQueries();
-  }, [client, subject]);
-
-  return null;
+function discard(client: QueryClient): void {
+  void client.cancelQueries();
+  client.clear();
 }
