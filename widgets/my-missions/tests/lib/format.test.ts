@@ -5,7 +5,6 @@ import {
   formatCurrency,
   formatDate,
   formatDateRange,
-  leaderPhotoUrl,
   parseTripDate,
   progressLevel,
   progressPercent,
@@ -64,20 +63,6 @@ describe('formatDate', () => {
 
   it('says so when the trip has no dates at all', () => {
     expect(formatDateRange(null, null)).toBe('Dates to be announced');
-  });
-});
-
-describe('leaderPhotoUrl', () => {
-  it('points at the public participant-photo route on the API origin', () => {
-    expect(leaderPhotoUrl(954, 100134, 'https://api.perimeter.org')).toBe(
-      'https://api.perimeter.org/api/mission-trips/954/participant/100134/image',
-    );
-  });
-
-  it('trims a trailing slash off a configured base URL', () => {
-    expect(leaderPhotoUrl(954, 100134, 'http://localhost:5500/')).toBe(
-      'http://localhost:5500/api/mission-trips/954/participant/100134/image',
-    );
   });
 });
 

@@ -1,25 +1,33 @@
 import * as React from 'react';
 import { ExternalLink } from 'lucide-react';
-import type { MyMissionTrip } from '@perimeter/api-hooks';
+import { useMyTripLeaderPhoto, type MyMissionTrip } from '@perimeter/api-hooks';
 import { Button } from '@perimeter/ui/button';
-import { formatCurrency, formatDateRange, leaderPhotoUrl } from '../lib/format';
+import { formatCurrency, formatDateRange } from '../lib/format';
 import { ProgressBar } from './ProgressBar';
 
-interface LeadersProps {
-  leaders: MyMissionTrip['leaders'];
-  campaignId: number;
-  apiUrl: string | undefined;
-}
+type Leader = MyMissionTrip['leaders'][number];
 
 /**
- * The Leaders strip — each leader's photo and name, linking to their email.
+ * One leader's photo, on a muted circle that shows through while it loads and
+ * when there is none — most leaders have no photo on file.
  *
- * The photo comes from the public participant-photo route, composed from the
- * leader's pledge ID. It 404s for a leader with no photo on file, which is
- * common, so the `<img>` sits on a muted circle that shows through when the
- * request fails rather than rendering a broken-image icon.
+ * The photo route is authenticated and scoped to the viewer's own trips, so
+ * the bytes come through the API client (`useMyTripLeaderPhoto`) rather than a
+ * bare `<img src>`, which could not send the bearer token. It replaced the
+ * public participant-photo route, which serves published trips only and so
+ * would miss the leaders of past trips.
  */
-function Leaders({ leaders, campaignId, apiUrl }: LeadersProps): React.JSX.Element {
+function LeaderAvatar({ pledgeId }: { pledgeId: number }): React.JSX.Element {
+  const src = useMyTripLeaderPhoto(pledgeId);
+  return src === null ? (
+    <span aria-hidden className="size-12 shrink-0 rounded-full bg-muted" />
+  ) : (
+    <img src={src} alt="" className="size-12 shrink-0 rounded-full bg-muted object-cover" />
+  );
+}
+
+/** The Leaders strip — each leader's photo and name, linking to their email. */
+function Leaders({ leaders }: { leaders: readonly Leader[] }): React.JSX.Element {
   return (
     <div className="grid gap-2">
       <h5 className="text-base font-semibold text-fg">Leaders</h5>
@@ -27,15 +35,7 @@ function Leaders({ leaders, campaignId, apiUrl }: LeadersProps): React.JSX.Eleme
         {leaders.map((leader) => {
           const body = (
             <>
-              <img
-                src={leaderPhotoUrl(campaignId, leader.pledgeId, apiUrl)}
-                alt=""
-                loading="lazy"
-                className="size-12 shrink-0 rounded-full bg-muted object-cover"
-                onError={(event) => {
-                  event.currentTarget.style.visibility = 'hidden';
-                }}
-              />
+              <LeaderAvatar pledgeId={leader.pledgeId} />
               <span className="truncate pr-3 text-sm">{leader.name}</span>
             </>
           );
@@ -64,8 +64,6 @@ function Leaders({ leaders, campaignId, apiUrl }: LeadersProps): React.JSX.Eleme
 
 export interface StatusSectionProps {
   trip: MyMissionTrip;
-  /** The `apiUrl` config override, for composing leader photo URLs. */
-  apiUrl: string | undefined;
   /** Base URL for the "Trip Page" link on current trips (campaign ID appended). */
   tripPageUrlBase: string;
 }
@@ -74,11 +72,7 @@ export interface StatusSectionProps {
  * The always-visible head of an expanded trip: dates, the participant's own
  * funding progress, and the trip's leaders.
  */
-export function StatusSection({
-  trip,
-  apiUrl,
-  tripPageUrlBase,
-}: StatusSectionProps): React.JSX.Element {
+export function StatusSection({ trip, tripPageUrlBase }: StatusSectionProps): React.JSX.Element {
   return (
     <section className="grid gap-2 pb-2">
       <p className="text-muted-fg">{formatDateRange(trip.startDate, trip.endDate)}</p>
@@ -118,9 +112,7 @@ export function StatusSection({
         </Button>
       )}
 
-      {trip.leaders.length > 0 && (
-        <Leaders leaders={trip.leaders} campaignId={trip.campaignId} apiUrl={apiUrl} />
-      )}
+      {trip.leaders.length > 0 && <Leaders leaders={trip.leaders} />}
     </section>
   );
 }

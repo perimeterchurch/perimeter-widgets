@@ -23,8 +23,8 @@ export type MyMissionDonation = MyMissionTrip['donations'][number];
 export type MyMissionParticipant = MyMissionTrip['participants'][number];
 
 /**
- * A trip leader. Carries `pledgeId` rather than a photo URL — compose the
- * photo URL from it with `leaderPhotoUrl()` in the widget.
+ * A trip leader. Carries `pledgeId` rather than a photo URL — the photo route
+ * is authenticated, so load it with `useMyTripLeaderPhoto(pledgeId)`.
  */
 export type MyMissionLeader = MyMissionTrip['leaders'][number];
 
