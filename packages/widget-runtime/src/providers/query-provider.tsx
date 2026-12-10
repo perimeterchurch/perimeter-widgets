@@ -22,12 +22,15 @@ export function QueryProvider(props: {
  * For widgets that may hold a member's own data (`auth: 'required'` or
  * `'optional'`): one QueryClient and one widget tree per signed-in person.
  *
- * When the person changes (sign-out, or a different account signing in on the
- * same open page) the old client's requests are cancelled and its cache
- * cleared, and the widget remounts on a fresh client. Remounting matters as
- * much as the cache: widgets copy member data into their own state (event
+ * When a signed-in person goes away (sign-out, or a different account signing
+ * in on the same open page) the old client's requests are cancelled and its
+ * cache cleared, and the widget remounts on a fresh client. Remounting matters
+ * as much as the cache: widgets copy member data into their own state (event
  * registration prefills the member's contact details), and only a remount
- * clears that. A token refresh for the same person changes nothing.
+ * clears that. Signing in from signed-out keeps the tree, because a signed-out
+ * tree holds no member data and may hold state the page cannot rebuild (event
+ * registration's payment return, whose `?token=` is already stripped from the
+ * URL). A token refresh for the same person changes nothing.
  *
  * Must sit outside AuthGate: a required widget's children unmount on sign-out,
  * and anything tracking the person inside them would miss the change.
@@ -38,12 +41,16 @@ export function SubjectScopedQueryProvider(props: {
   const subject = useAuthSubject();
   const [scoped, setScoped] = React.useState(() => ({
     subject,
+    generation: 0,
     client: makeWidgetQueryClient(),
   }));
 
   let current = scoped;
   if (scoped.subject !== subject) {
-    current = { subject, client: makeWidgetQueryClient() };
+    current =
+      scoped.subject === null
+        ? { ...scoped, subject }
+        : { subject, generation: scoped.generation + 1, client: makeWidgetQueryClient() };
     setScoped(current);
   }
 
@@ -59,7 +66,7 @@ export function SubjectScopedQueryProvider(props: {
 
   return (
     <QueryClientProvider client={current.client}>
-      <React.Fragment key={current.subject ?? 'signed-out'}>{props.children}</React.Fragment>
+      <React.Fragment key={current.generation}>{props.children}</React.Fragment>
     </QueryClientProvider>
   );
 }

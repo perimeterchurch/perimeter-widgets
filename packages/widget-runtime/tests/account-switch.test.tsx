@@ -106,12 +106,34 @@ describe('account switches', () => {
     const { server, auth, host, handle } = setup('optional', jwt('alice'));
     await waitFor(() => expect(text(host, 'prefill')).toBe('alice data'));
 
+    // Signed out, the API answers with nothing private.
+    server.answer = 'anonymous data';
     act(() => auth.emit(null));
+    await waitFor(() => expect(text(host, 'prefill')).toBe('anonymous data'));
+
     server.answer = 'bob data';
     act(() => auth.emit(jwt('bob')));
+    await new Promise((resolve) => setTimeout(resolve, 20));
 
-    await waitFor(() => expect(text(host, 'prefill')).toBe('bob data'));
     expect(host.shadowRoot?.textContent).not.toContain('alice data');
+    handle.unmount();
+    host.remove();
+  });
+
+  it('signing in from signed-out keeps the widget state', async () => {
+    const { server, auth, host, handle } = setup('optional', null);
+    await waitFor(() => expect(text(host, 'prefill')).toBe('alice data'));
+    act(() => {
+      (host.shadowRoot?.querySelector('[data-testid="type"]') as HTMLButtonElement).click();
+    });
+
+    act(() => auth.emit(jwt('alice')));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(
+      (host.shadowRoot?.querySelector('[data-testid="typed"]') as HTMLInputElement).value,
+    ).toBe('half-typed');
+    expect(server.calls).toBe(1);
     handle.unmount();
     host.remove();
   });
