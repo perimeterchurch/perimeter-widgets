@@ -85,6 +85,7 @@ export class MPLocalStorageAuth implements AuthProvider {
   private pollHandle: ReturnType<typeof setInterval> | null = null;
   private refreshing: Promise<void> | null = null;
   private refreshFailedAt = 0;
+  private disposed = false;
 
   constructor(opts: MPLocalStorageAuthOptions = {}) {
     this.tokenKey = opts.tokenKey ?? DEFAULT_TOKEN_KEY;
@@ -128,8 +129,21 @@ export class MPLocalStorageAuth implements AuthProvider {
     };
   }
 
+  /**
+   * The stored session as it stands: the id token, or null once signed out
+   * (missing, or the literal "null" the WordPress plugin writes). The access
+   * token is checked too, so a sign-out that clears only it still counts.
+   */
+  private sessionMarker(): string | null {
+    const raw = localStorage.getItem(this.tokenKey);
+    const idToken = localStorage.getItem(this.idTokenKey);
+    if (raw == null || raw === 'null' || idToken == null || idToken === 'null') return null;
+    return idToken;
+  }
+
   /** Stop polling and listening. Used by tests and on widget unmount. */
   dispose(): void {
+    this.disposed = true;
     window.removeEventListener('storage', this.storageHandler);
     if (this.pollHandle != null) clearInterval(this.pollHandle);
     this.pollHandle = null;
@@ -196,6 +210,10 @@ export class MPLocalStorageAuth implements AuthProvider {
   private async performRefresh(): Promise<void> {
     const root = this.mpAppRoot;
     if (root === null) return;
+    // Whose session this renewal is for. MP may answer after the member has
+    // signed out or someone else has signed in (in this tab or another); a
+    // late answer must not write the old member's session back.
+    const startedFor = this.sessionMarker();
     const configRes = await fetch(`${root}/Api/Auth`);
     if (!configRes.ok) throw new Error(`MP auth configuration ${configRes.status}`);
     const cfg = (await configRes.json()) as MPAuthConfiguration;
@@ -210,6 +228,7 @@ export class MPLocalStorageAuth implements AuthProvider {
     if (!tokens.accessToken || !tokens.idToken || !tokens.expiresIn) {
       throw new Error('MP token refresh returned no tokens');
     }
+    if (this.disposed || this.sessionMarker() !== startedFor) return;
     // Same shape MPWidgets writes: a Date's toString(), one minute early.
     const expires = new Date(Date.now() + (tokens.expiresIn - 60) * 1000);
     localStorage.setItem(this.tokenKey, tokens.accessToken);
