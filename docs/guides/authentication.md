@@ -103,11 +103,16 @@ If a token still expires during an active session (refresh disabled or MP sessio
 
 ## Account Switches
 
-Each mounted widget gets one React Query client per signed-in person (`SubjectScopedQueryProvider` in `packages/widget-runtime/src/providers/query-provider.tsx`). The person is the token's `sub` claim, read by `tokenSubject()` for keying only, never trusted: the API checks the token. When the person changes, whether by sign-out or a different account signing in on the same open page, the old client's requests are cancelled, its cache is cleared, and the widget remounts on a fresh client. Without this, the next member could be shown the previous member's cached private data. A token refresh for the same person keeps the `sub`, so the cache survives it. A token that cannot be read as a JWT with a `sub` counts as a new person whenever it changes.
+A widget with `auth: 'required'` or `'optional'` may hold a member's own data, so its React Query cache follows the signed-in person (`SubjectCacheReset` in `packages/widget-runtime/src/providers/query-provider.tsx`, switched on by `mount()` from the definition's auth mode). The person is the token's `sub` claim, read by `tokenSubject()` only to key the cache and never trusted, because the API checks the token.
+
+When the person changes, whether by sign-out or a different account signing in on the same open page, the cache is reset before the next paint:
+- in-flight requests are abandoned;
+- unused entries, such as a collapsed trip's photo, are removed;
+- queries on screen reset and refetch under the new sign-in.
+
+The widget is not remounted, so what someone has typed survives. A token refresh for the same person keeps the `sub`, so the cache survives it. A token that cannot be read as a JWT with a `sub` counts as a new person whenever it changes. `auth: 'none'` widgets ignore sign-in changes entirely. Unmounting a widget clears its cache.
 
 For private queries, also put `useAuthSubject()` in the query key, and skip the query (`enabled: subject !== null`) when signed out. `useMyTripLeaderPhoto` does this.
-
----
 
 ## API Request Auth
 
