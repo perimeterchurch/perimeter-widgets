@@ -56,8 +56,7 @@ export default defineWidget({
           'appended. Set empty to hide the link.',
       ),
     // The mount reads `apiUrl` off the parsed config to pick the API client's
-    // base URL; it is read here too so leader photo `<img>` tags resolve
-    // against the API origin rather than the host page's.
+    // base URL. Every request, leader photos included, goes through that client.
     apiUrl: z.string().optional().describe('Override the perimeter-api base URL (advanced).'),
   }),
   configLabels: {

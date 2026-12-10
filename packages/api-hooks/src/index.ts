@@ -77,6 +77,8 @@ export {
   type SaveMissionLetterResponse,
 } from './missions/use-save-mission-letter';
 
+export { useMyTripLeaderPhoto } from './missions/use-my-trip-leader-photo';
+
 export {
   useCommunityGroups,
   type UseCommunityGroupsParams,

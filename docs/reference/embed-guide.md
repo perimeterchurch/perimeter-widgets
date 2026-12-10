@@ -219,6 +219,14 @@ part of the main script. On sites with a strict Content Security Policy, allow
 `worker-src blob:`. Closing and reopening the PDF retries the download after a
 transient network failure.
 
+### My Missions leader photos are blank
+
+The my-missions widget loads leader photos through the signed-in API client and
+shows them from `blob:` URLs (the photo route needs the member's token, which a
+plain image request cannot send). On sites with a strict Content Security
+Policy, allow `img-src blob:` alongside `connect-src https://api.perimeter.org`.
+Without it the avatars stay empty; nothing else on the widget is affected.
+
 ### Widget shows stale content
 
 Versioned bundle URLs (`…/<name>/<version>/index.js`) are immutable and year-cached — they never go stale and need no manual cache-busting (`?v=…` query strings are unnecessary). The `latest.js` rewrite and `manifest.json` are short-lived at the edge (`s-maxage=60` + `stale-while-revalidate`), so after a release (a merged `manifest.json` change) `latest.js` consumers pick up the new version within ~a minute. If a page still looks stale after that, hard-refresh to clear the browser cache.
