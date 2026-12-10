@@ -80,7 +80,7 @@ detail link the live mission-trip-finder opens.
 
 ## Data
 
-Backed by perimeter-api's authenticated missions endpoints. Both require a user
+Backed by perimeter-api's authenticated missions endpoints. All three require a user
 session; the hook types are generated from the OpenAPI spec like every other
 widget's.
 
@@ -89,18 +89,30 @@ widget's.
   leaders and letter already nested.
 - `PUT /api/missions/my-trips/{pledgeId}/letter` — replace one pledge's support
   letter.
+- `GET /api/missions/my-trips/leaders/{pledgeId}/image` — a leader's photo,
+  only for a leader on one of the caller's own trips.
 
-Both replace the legacy `api_custom_MyMissionTrips_Current` stored procedure,
+The first two replace the legacy `api_custom_MyMissionTrips_Current` stored procedure,
 which returned **nine parallel datasets** that the old widget cross-joined in
 the browser on `Pledge_ID` / `Pledge_Campaign_ID`. That merge now happens in
 the service layer, so the endpoint returns one flat list of trips.
 
 Leader photos are not URLs in the payload: each leader carries a `pledgeId`,
-and `leaderPhotoUrl()` composes the public participant-photo route
-(`/api/mission-trips/{campaignId}/participant/{pledgeId}/image`) against the
-resolved API origin, the same way the mission-trip-finder does. That route 404s
-for a leader with no photo on file, which is the common case, so the avatar
-hides itself on error.
+and `useMyTripLeaderPhoto(pledgeId)` fetches the photo through the API client
+and hands the `<img>` an object URL (revoked on unmount). The route is
+authenticated, and a bare `<img src>` cannot send the bearer token — that is
+why the widget no longer points an `<img>` at the public mission-trip-finder
+participant-photo route, which serves published trips only and so misses the
+leaders of past trips. Most leaders have no photo on file; the route 404s, the
+hook returns null, and the avatar stays a plain muted circle. Because the
+photo is a `blob:` URL, a host page with a strict Content Security Policy must
+allow `img-src blob:` (see the embed guide).
+
+The photo's cache entry is keyed by the signed-in person (`useAuthSubject()`)
+as well as the pledge, and the runtime replaces the widget's cache and remounts it when a
+different person signs in (see Account switches in the authentication guide),
+so one member's leader photos are never shown to the next member on the same
+open page.
 
 See `docs/domains/missions.md` in perimeter-api for the full business rules —
 including that `past` is drawn on the campaign's close date rather than the

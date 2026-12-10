@@ -101,7 +101,23 @@ If a token still expires during an active session (refresh disabled or MP sessio
 
 `MPLocalStorageAuth` listens for `storage` events and exposes `onChange(cb)`. If the user logs in or out in another tab, subscribers are notified and the auth state updates without a page refresh.
 
----
+## Account Switches
+
+A widget with `auth: 'required'` or `'optional'` may hold a member's own data, so `mount()` gives it one React Query client and one widget tree per signed-in person (`SubjectScopedQueryProvider` in `packages/widget-runtime/src/providers/query-provider.tsx`). The person is the token's `sub` claim. `tokenSubject()` reads it only to key the cache and never trusts it, because the API checks the token.
+
+When a signed-in person goes away, whether by sign-out or a different account signing in on the same open page:
+- the old client's requests are cancelled and its cache is cleared;
+- the widget remounts on a fresh client.
+
+The remount matters as much as the cache. Widgets copy member data into their own state (event registration prefills the member's email, phone and address), and only a remount clears it. The cost is that a signed-in widget loses typed input when the person changes, which is the point.
+
+Signing in from signed-out keeps the widget as it is: a signed-out tree holds no member data, and it may hold state the page cannot rebuild, such as event registration's payment confirmation after the return from Online Giving strips `?token=` from the URL.
+
+The provider sits outside `AuthGate`, because a required widget's children unmount on sign-out and anything tracking the person inside them would miss the change. A token refresh for the same person keeps the `sub` and changes nothing. A token that cannot be read as a JWT with a `sub` counts as a new person whenever it changes.
+
+`auth: 'none'` widgets keep one client for the life of the mount and ignore sign-in changes, so a visitor's half-filled pledge or contact form survives a sign-in in another tab. Unmounting any widget clears its cache. Tests: `packages/widget-runtime/tests/account-switch.test.tsx`.
+
+For private queries, also put `useAuthSubject()` in the query key, and skip the query (`enabled: subject !== null`) when signed out. `useMyTripLeaderPhoto` does this.
 
 ## API Request Auth
 

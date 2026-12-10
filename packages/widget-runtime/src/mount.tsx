@@ -10,7 +10,11 @@ import { deregisterInstance, registerInstance, type InstanceHandle } from './reg
 import { AuthProviderProvider } from './providers/auth-provider';
 import { AuthGate } from './providers/auth-gate';
 import { ErrorBoundary } from './providers/error-boundary';
-import { makeWidgetQueryClient, QueryProvider } from './providers/query-provider';
+import {
+  makeWidgetQueryClient,
+  QueryProvider,
+  SubjectScopedQueryProvider,
+} from './providers/query-provider';
 import { ApiClientContext } from './hooks/use-api-client';
 
 const DEFAULT_API_URL =
@@ -101,19 +105,28 @@ export function mount<S extends z.ZodTypeAny>(
   const reactRoot = document.createElement('div');
   shadow.appendChild(reactRoot);
   const root: Root = createRoot(reactRoot);
+  // Public widgets keep one client for the mount, so a sign-in change elsewhere
+  // on the page never resets a visitor's half-filled form. Widgets that may
+  // hold a member's data get a client and tree per signed-in person, scoped
+  // outside AuthGate so a sign-out is never missed.
   const queryClient = makeWidgetQueryClient();
   const App = definition.App;
+  const gatedApp = (
+    <AuthGate widgetName={definition.name} mode={definition.auth}>
+      <App config={mergedConfig as z.infer<S>} auth={auth} />
+    </AuthGate>
+  );
 
   root.render(
     <ErrorBoundary widgetName={definition.name}>
       <AuthProviderProvider value={auth}>
-        <AuthGate widgetName={definition.name} mode={definition.auth}>
-          <ApiClientContext.Provider value={apiClient}>
-            <QueryProvider client={queryClient}>
-              <App config={mergedConfig as z.infer<S>} auth={auth} />
-            </QueryProvider>
-          </ApiClientContext.Provider>
-        </AuthGate>
+        <ApiClientContext.Provider value={apiClient}>
+          {definition.auth === 'none' ? (
+            <QueryProvider client={queryClient}>{gatedApp}</QueryProvider>
+          ) : (
+            <SubjectScopedQueryProvider>{gatedApp}</SubjectScopedQueryProvider>
+          )}
+        </ApiClientContext.Provider>
       </AuthProviderProvider>
     </ErrorBoundary>,
   );
@@ -127,6 +140,9 @@ export function mount<S extends z.ZodTypeAny>(
       unmounted = true;
       if (liveHandles.get(host) === handle) liveHandles.delete(host);
       (auth as DisposableAuth).dispose?.();
+      // Nothing one member fetched outlives the widget.
+      void queryClient.cancelQueries();
+      queryClient.clear();
       // Defer the React root teardown to a microtask. Calling root.unmount()
       // synchronously while a parent React tree is rendering/committing — a studio
       // re-mount on a dep change, or an RTL/test unmount — triggers React 19's

@@ -12,9 +12,11 @@ import { leaderTrip, pastTrip, trip } from './fixtures';
 // for real so the auth-specific error copy can be exercised.
 const useMyMissionTrips = vi.fn();
 const saveMutate = vi.fn();
+const useMyTripLeaderPhoto = vi.fn();
 vi.mock('@perimeter/api-hooks', () => ({
   useMyMissionTrips: () => useMyMissionTrips() as unknown,
   useSaveMissionLetter: () => ({ mutate: saveMutate, isPending: false, error: null }),
+  useMyTripLeaderPhoto: (pledgeId: number) => useMyTripLeaderPhoto(pledgeId) as unknown,
   ApiError: class ApiError extends Error {
     constructor(
       readonly status: number,
@@ -50,6 +52,7 @@ function loaded(trips: MyMissionTrip[]) {
 beforeEach(() => {
   useMyMissionTrips.mockReset();
   saveMutate.mockReset();
+  useMyTripLeaderPhoto.mockReset().mockReturnValue(null);
 });
 
 describe('my-missions widget App', () => {
@@ -181,6 +184,28 @@ describe('my-missions widget App', () => {
     await userEvent.click(guatemala);
     expect(kenya).toHaveAttribute('aria-expanded', 'false');
     expect(guatemala).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('loads each leader photo through the authenticated hook, by pledge', async () => {
+    useMyTripLeaderPhoto.mockReturnValue('blob:leader-photo');
+    useMyMissionTrips.mockReturnValue(loaded([trip()]));
+    const { container } = render(<App config={config} />);
+
+    await userEvent.click(screen.getByRole('button', { name: /Kenya Medical Journey/ }));
+
+    expect(useMyTripLeaderPhoto).toHaveBeenCalledWith(9101);
+    expect(container.querySelector('img[src="blob:leader-photo"]')).not.toBeNull();
+  });
+
+  it('shows the plain avatar circle when a leader has no photo', async () => {
+    useMyTripLeaderPhoto.mockReturnValue(null);
+    useMyMissionTrips.mockReturnValue(loaded([trip()]));
+    const { container } = render(<App config={config} />);
+
+    await userEvent.click(screen.getByRole('button', { name: /Kenya Medical Journey/ }));
+
+    expect(screen.getByText('Priya Raghunathan')).toBeInTheDocument();
+    expect(container.querySelector('img')).toBeNull();
   });
 
   it('offers the leader sections only on a trip the viewer leads', async () => {
