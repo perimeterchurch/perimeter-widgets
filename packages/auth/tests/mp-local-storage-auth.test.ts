@@ -211,6 +211,71 @@ describe('MPLocalStorageAuth', () => {
       expect(cb).toHaveBeenCalledWith('new-token');
     });
 
+    /** MP's REAUTH answer held back until `release()`, while the test changes the session. */
+    function holdReauth(): { release: () => void } {
+      let release = (): void => {};
+      fetchMock.mockImplementation((input: string) => {
+        if (input.endsWith('/Api/Auth')) return Promise.resolve(jsonResponse(config));
+        return new Promise<Response>((resolve) => {
+          release = () =>
+            resolve(jsonResponse({ accessToken: 'new-token', idToken: 'new-id', expiresIn: 1800 }));
+        });
+      });
+      return { release: () => release() };
+    }
+
+    async function untilReauthRequested(): Promise<void> {
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    }
+
+    it('discards a renewal that answers after the member signed out', async () => {
+      signedIn(60_000);
+      const held = holdReauth();
+      const auth = new MPLocalStorageAuth({ pollIntervalMs: 0, mpAppRoot: ROOT });
+      const done = auth.refreshIfNeeded();
+      await untilReauthRequested();
+
+      // The WordPress plugin's sign-out, in this tab or another.
+      localStorage.setItem(TOKEN_KEY, 'null');
+      localStorage.setItem(ID_KEY, 'null');
+      held.release();
+      await done;
+
+      expect(localStorage.getItem(TOKEN_KEY)).toBe('null');
+      expect(localStorage.getItem(ID_KEY)).toBe('null');
+      expect(auth.getToken()).toBeNull();
+    });
+
+    it('discards a renewal that answers after someone else signed in', async () => {
+      signedIn(60_000);
+      const held = holdReauth();
+      const auth = new MPLocalStorageAuth({ pollIntervalMs: 0, mpAppRoot: ROOT });
+      const done = auth.refreshIfNeeded();
+      await untilReauthRequested();
+
+      localStorage.setItem(TOKEN_KEY, 'other-token');
+      localStorage.setItem(ID_KEY, 'other-id');
+      held.release();
+      await done;
+
+      expect(localStorage.getItem(TOKEN_KEY)).toBe('other-token');
+      expect(localStorage.getItem(ID_KEY)).toBe('other-id');
+    });
+
+    it('discards a renewal that answers after the widget was disposed', async () => {
+      signedIn(60_000);
+      const held = holdReauth();
+      const auth = new MPLocalStorageAuth({ pollIntervalMs: 0, mpAppRoot: ROOT });
+      const done = auth.refreshIfNeeded();
+      await untilReauthRequested();
+
+      auth.dispose();
+      held.release();
+      await done;
+
+      expect(localStorage.getItem(TOKEN_KEY)).toBe('old-token');
+    });
+
     it('renews a token that has just expired, so a 30-minute lapse does not sign the member out', async () => {
       signedIn(-5_000);
       const auth = new MPLocalStorageAuth({ pollIntervalMs: 0, mpAppRoot: ROOT });
