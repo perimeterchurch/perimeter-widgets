@@ -101,6 +101,12 @@ If a token still expires during an active session (refresh disabled or MP sessio
 
 `MPLocalStorageAuth` listens for `storage` events and exposes `onChange(cb)`. If the user logs in or out in another tab, subscribers are notified and the auth state updates without a page refresh.
 
+## Account Switches
+
+Each mounted widget gets one React Query client per signed-in person (`SubjectScopedQueryProvider` in `packages/widget-runtime/src/providers/query-provider.tsx`). The person is the token's `sub` claim, read by `tokenSubject()` for keying only, never trusted: the API checks the token. When the person changes, whether by sign-out or a different account signing in on the same open page, the old client's requests are cancelled, its cache is cleared, and the widget remounts on a fresh client. Without this, the next member could be shown the previous member's cached private data. A token refresh for the same person keeps the `sub`, so the cache survives it. A token that cannot be read as a JWT with a `sub` counts as a new person whenever it changes.
+
+For private queries, also put `useAuthSubject()` in the query key, and skip the query (`enabled: subject !== null`) when signed out. `useMyTripLeaderPhoto` does this.
+
 ---
 
 ## API Request Auth

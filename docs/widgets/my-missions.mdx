@@ -108,6 +108,12 @@ hook returns null, and the avatar stays a plain muted circle. Because the
 photo is a `blob:` URL, a host page with a strict Content Security Policy must
 allow `img-src blob:` (see the embed guide).
 
+The photo's cache entry is keyed by the signed-in person (`useAuthSubject()`)
+as well as the pledge, and the runtime drops the whole widget cache when a
+different person signs in (see Account switches in the authentication guide),
+so one member's leader photos are never shown to the next member on the same
+open page.
+
 See `docs/domains/missions.md` in perimeter-api for the full business rules —
 including that `past` is drawn on the campaign's close date rather than the
 trip's end date, and that a head of household sees their household's pledges

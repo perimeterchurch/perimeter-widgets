@@ -4,8 +4,10 @@ import * as React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const mockFetch = vi.fn();
+let mockSubject: string | null = 'sub:alice';
 vi.mock('@perimeter/widget-runtime', () => ({
   useApiClient: () => ({ fetch: mockFetch }),
+  useAuthSubject: () => mockSubject,
 }));
 
 import { useMyTripLeaderPhoto } from '../../src/missions/use-my-trip-leader-photo';
@@ -16,12 +18,13 @@ function wrap(qc = new QueryClient()) {
   );
 }
 
-const QUERY_KEY = ['my-trip-leader-photo', 9101];
+const QUERY_KEY = ['my-trip-leader-photo', 'sub:alice', 9101];
 
 const createObjectURL = vi.fn((_: Blob) => 'blob:leader-photo');
 const revokeObjectURL = vi.fn();
 
 beforeEach(() => {
+  mockSubject = 'sub:alice';
   mockFetch.mockReset();
   createObjectURL.mockClear();
   revokeObjectURL.mockClear();
@@ -78,5 +81,32 @@ describe('useMyTripLeaderPhoto', () => {
     unmount();
 
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:leader-photo');
+  });
+
+  it("does not reuse one person's cached photo for another person", async () => {
+    mockFetch.mockResolvedValue(new Response(new Blob(['jpeg']), { status: 200 }));
+    const qc = new QueryClient();
+    const first = renderHook(() => useMyTripLeaderPhoto(9101), { wrapper: wrap(qc) });
+    await waitFor(() => expect(first.result.current).toBe('blob:leader-photo'));
+    first.unmount();
+
+    mockSubject = 'sub:bob';
+    mockFetch.mockResolvedValue(new Response(null, { status: 404 }));
+    const second = renderHook(() => useMyTripLeaderPhoto(9101), { wrapper: wrap(qc) });
+
+    await waitFor(() =>
+      expect(qc.getQueryState(['my-trip-leader-photo', 'sub:bob', 9101])?.status).toBe('success'),
+    );
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(second.result.current).toBeNull();
+  });
+
+  it('fetches nothing when signed out', async () => {
+    mockSubject = null;
+    const { result } = renderHook(() => useMyTripLeaderPhoto(9101), { wrapper: wrap() });
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(result.current).toBeNull();
   });
 });

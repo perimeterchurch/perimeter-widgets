@@ -10,7 +10,7 @@ import { deregisterInstance, registerInstance, type InstanceHandle } from './reg
 import { AuthProviderProvider } from './providers/auth-provider';
 import { AuthGate } from './providers/auth-gate';
 import { ErrorBoundary } from './providers/error-boundary';
-import { makeWidgetQueryClient, QueryProvider } from './providers/query-provider';
+import { SubjectScopedQueryProvider } from './providers/query-provider';
 import { ApiClientContext } from './hooks/use-api-client';
 
 const DEFAULT_API_URL =
@@ -101,7 +101,6 @@ export function mount<S extends z.ZodTypeAny>(
   const reactRoot = document.createElement('div');
   shadow.appendChild(reactRoot);
   const root: Root = createRoot(reactRoot);
-  const queryClient = makeWidgetQueryClient();
   const App = definition.App;
 
   root.render(
@@ -109,9 +108,9 @@ export function mount<S extends z.ZodTypeAny>(
       <AuthProviderProvider value={auth}>
         <AuthGate widgetName={definition.name} mode={definition.auth}>
           <ApiClientContext.Provider value={apiClient}>
-            <QueryProvider client={queryClient}>
+            <SubjectScopedQueryProvider>
               <App config={mergedConfig as z.infer<S>} auth={auth} />
-            </QueryProvider>
+            </SubjectScopedQueryProvider>
           </ApiClientContext.Provider>
         </AuthGate>
       </AuthProviderProvider>

@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useApiClient } from '@perimeter/widget-runtime';
+import { useApiClient, useAuthSubject } from '@perimeter/widget-runtime';
 import { ApiError, type FetchClient } from '../internal/fetch-json';
 
 /**
@@ -28,11 +28,17 @@ async function fetchLeaderPhoto(client: FetchClient, pledgeId: number): Promise<
  *
  * A photo is decorative, so a failure is not retried and never surfaces as an
  * error: the avatar just stays empty.
+ *
+ * The cache entry is keyed by the signed-in person as well as the pledge, so
+ * a photo one person was allowed to see is never reused for someone else who
+ * signs in on the same page. Signed out, nothing is fetched.
  */
 export function useMyTripLeaderPhoto(pledgeId: number): string | null {
   const client = useApiClient();
+  const subject = useAuthSubject();
   const { data } = useQuery({
-    queryKey: ['my-trip-leader-photo', pledgeId],
+    queryKey: ['my-trip-leader-photo', subject, pledgeId],
+    enabled: subject !== null,
     queryFn: () => fetchLeaderPhoto(client, pledgeId),
     staleTime: 60 * 60 * 1000,
     retry: false,
