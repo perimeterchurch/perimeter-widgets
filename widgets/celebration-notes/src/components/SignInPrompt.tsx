@@ -19,6 +19,8 @@ export interface SignInPromptProps {
  * Sign in button. The button is left out where the page can't start MP's
  * sign-in, or once starting it fails; the visitor can still sign in with the
  * page's own login link, and the App swaps in the form once the session appears.
+ * "Signing in…" stays until the page is gone; the App remounts this prompt if
+ * the browser brings the page back from its back/forward cache.
  */
 export function SignInPrompt({ honoree, onSignIn, onBack }: SignInPromptProps): React.JSX.Element {
   const [leaving, setLeaving] = React.useState(false);
@@ -57,7 +59,8 @@ export function SignInPrompt({ honoree, onSignIn, onBack }: SignInPromptProps): 
             )}
           </Button>
         )}
-        <Button type="button" variant="secondary" size="lg" onClick={onBack} disabled={leaving}>
+        {/* Never disabled: it is the way out if the trip to MP doesn't happen. */}
+        <Button type="button" variant="secondary" size="lg" onClick={onBack}>
           Back
         </Button>
       </div>

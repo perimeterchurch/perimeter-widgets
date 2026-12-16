@@ -36,9 +36,12 @@ const config = {};
 
 /**
  * A stand-in for the MP session: starts signed in or out; `completeSignIn`
- * plays MP's sign-in finishing and the token appearing.
+ * plays MP's sign-in finishing and the token appearing; `expire` plays the
+ * token running out with no silent refresh.
  */
-function fakeAuth(signedIn: boolean): AuthProvider & { completeSignIn: () => void } {
+function fakeAuth(
+  signedIn: boolean,
+): AuthProvider & { completeSignIn: () => void; expire: () => void } {
   let token: string | null = signedIn ? 'token' : null;
   const listeners = new Set<(token: string | null) => void>();
   return {
@@ -52,7 +55,26 @@ function fakeAuth(signedIn: boolean): AuthProvider & { completeSignIn: () => voi
       token = 'token';
       listeners.forEach((cb) => cb(token));
     },
+    expire: () => {
+      token = null;
+      listeners.forEach((cb) => cb(token));
+    },
   };
+}
+
+const PENDING_KEY = 'celebration-notes:pending-note';
+
+function typeNote(text: string): void {
+  fireEvent.change(screen.getByLabelText('Your note'), { target: { value: text } });
+}
+
+/** The browser restoring the page from its back/forward cache. */
+function returnFromBackForwardCache(): void {
+  const event = new Event('pageshow') as PageTransitionEvent;
+  Object.defineProperty(event, 'persisted', { value: true });
+  act(() => {
+    window.dispatchEvent(event);
+  });
 }
 
 const signedIn = fakeAuth(true);
@@ -170,8 +192,62 @@ describe('celebration-notes widget App', () => {
     // Let the sign-in promise settle.
     await act(() => Promise.resolve());
     expect(mpSignIn.start).toHaveBeenCalledWith(MP_ROOT);
-    expect(sessionStorage.getItem('celebration-notes:pending-honoree')).toBe('randy-schlichting');
+    expect(JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? 'null')).toEqual({
+      honoree: 'randy-schlichting',
+      draft: { message: '', anonymous: false },
+    });
     expect(screen.getByRole('button', { name: /signing in/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
+  });
+
+  it('keeps the note being written when the session expires, and gives it back on sign-in', () => {
+    const auth = fakeAuth(true);
+    render(<App config={config} auth={auth} />);
+    chooseRandy();
+    typeNote('Thank you for everything!');
+    fireEvent.click(screen.getByRole('checkbox', { name: /send anonymously/i }));
+    act(() => auth.expire());
+    expect(screen.getByText('Please sign in to send a note.')).toBeInTheDocument();
+    act(() => auth.completeSignIn());
+    expect(screen.getByLabelText('Your note')).toHaveValue('Thank you for everything!');
+    expect(screen.getByRole('checkbox', { name: /send anonymously/i })).toBeChecked();
+  });
+
+  it('saves the note being written before leaving for sign-in', async () => {
+    onPageWithMPScript();
+    const auth = fakeAuth(true);
+    render(<App config={config} auth={auth} />);
+    chooseRandy();
+    typeNote('Thank you for everything!');
+    act(() => auth.expire());
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await act(() => Promise.resolve());
+    expect(JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? 'null')).toEqual({
+      honoree: 'randy-schlichting',
+      draft: { message: 'Thank you for everything!', anonymous: false },
+    });
+  });
+
+  it("starts a new person's note empty", () => {
+    render(<App config={config} auth={signedIn} />);
+    chooseRandy();
+    typeNote('For Randy');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: /write a note to bob carter/i }));
+    expect(screen.getByLabelText('Your note')).toHaveValue('');
+  });
+
+  it('resets Sign in when the browser brings the page back from MP', async () => {
+    onPageWithMPScript();
+    render(<App config={config} auth={fakeAuth(false)} />);
+    chooseRandy();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await act(() => Promise.resolve());
+    expect(screen.getByRole('button', { name: /signing in/i })).toBeDisabled();
+    returnFromBackForwardCache();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+    expect(screen.getByText('To Randy Schlichting')).toBeInTheDocument();
+    expect(sessionStorage.getItem(PENDING_KEY)).toBeNull();
   });
 
   it("drops the Sign in button when sign-in can't start", async () => {
@@ -185,13 +261,26 @@ describe('celebration-notes widget App', () => {
     expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
   });
 
-  it('reopens the chosen person on returning from sign-in, once', () => {
-    sessionStorage.setItem('celebration-notes:pending-honoree', 'randy-schlichting');
+  it('reopens the note on returning from sign-in, once', () => {
+    sessionStorage.setItem(
+      PENDING_KEY,
+      JSON.stringify({
+        honoree: 'randy-schlichting',
+        draft: { message: 'Thank you for everything!', anonymous: true },
+      }),
+    );
     const { unmount } = render(<App config={config} auth={signedIn} />);
     expect(screen.getByText('To Randy Schlichting')).toBeInTheDocument();
-    expect(screen.getByLabelText('Your note')).toBeInTheDocument();
-    expect(sessionStorage.getItem('celebration-notes:pending-honoree')).toBeNull();
+    expect(screen.getByLabelText('Your note')).toHaveValue('Thank you for everything!');
+    expect(screen.getByRole('checkbox', { name: /send anonymously/i })).toBeChecked();
+    expect(sessionStorage.getItem(PENDING_KEY)).toBeNull();
     unmount();
+    render(<App config={config} auth={signedIn} />);
+    expect(screen.getByRole('button', { name: /write a note to bob carter/i })).toBeInTheDocument();
+  });
+
+  it("ignores a saved note it can't read", () => {
+    sessionStorage.setItem(PENDING_KEY, '{"honoree":"randy-schlichting"}');
     render(<App config={config} auth={signedIn} />);
     expect(screen.getByRole('button', { name: /write a note to bob carter/i })).toBeInTheDocument();
   });

@@ -16,8 +16,15 @@ visitor chooses a person: a signed-out visitor sees **Please sign in to send a
 note.** in place of the form, with a **Sign in** button and nothing more. The
 button does what MP's own Login link does (`src/mp-sign-in.ts`): it leaves for
 MP's sign-in page, and MP sends the visitor back to this page signed in. The
-widget saves the chosen person in `sessionStorage` first, so that person's form
-opens on the way back.
+widget saves the note in progress (the person, the text and the anonymous
+choice) in `sessionStorage` first, so the form reopens as the visitor left it,
+and clears it once read. If the visitor presses the browser's Back on MP's page
+instead, the widget drops the saved note and offers Sign in again; **Back** in
+the widget is never disabled.
+
+If the session expires while a signed-in member is writing, the form gives way
+to the sign-in prompt, but the note is kept: it comes back when they sign in
+again.
 
 The sign-in and note-sending code live in this widget, not in
 `@perimeter/auth` or `@perimeter/api-hooks`, so adding it changed no shared

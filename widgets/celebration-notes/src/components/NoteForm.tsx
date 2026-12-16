@@ -5,6 +5,7 @@ import { Button } from '@perimeter/ui/button';
 import { Spinner } from '@perimeter/ui/spinner';
 import { useSubmitCelebrationNote } from '../use-submit-celebration-note';
 import type { Honoree } from '../honorees';
+import type { NoteDraft } from '../pending-note';
 import { HonoreePhoto } from './HonoreePhoto';
 
 /** Matches Feedback_Entries.Description, which the endpoint also enforces. */
@@ -12,6 +13,9 @@ const NOTE_MAX_LENGTH = 2000;
 
 export interface NoteFormProps {
   honoree: Honoree;
+  /** The text and anonymous choice so far; held by the App so it outlives this form. */
+  draft: NoteDraft;
+  onDraftChange: (draft: NoteDraft) => void;
   /** Back to the picker — from "Back" before sending, or "Send another note" after. */
   onDone: () => void;
 }
@@ -22,9 +26,15 @@ export interface NoteFormProps {
  * from the note staff read, not from MP's audit history — the label says so
  * rather than promising more.
  */
-export function NoteForm({ honoree, onDone }: NoteFormProps): React.JSX.Element {
-  const [message, setMessage] = React.useState('');
-  const [anonymous, setAnonymous] = React.useState(false);
+export function NoteForm({
+  honoree,
+  draft,
+  onDraftChange,
+  onDone,
+}: NoteFormProps): React.JSX.Element {
+  const { message, anonymous } = draft;
+  const setMessage = (next: string): void => onDraftChange({ message: next, anonymous });
+  const toggleAnonymous = (): void => onDraftChange({ message, anonymous: !anonymous });
   const submit = useSubmitCelebrationNote();
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>): void {
@@ -82,7 +92,7 @@ export function NoteForm({ honoree, onDone }: NoteFormProps): React.JSX.Element 
           id={anonymousId}
           type="checkbox"
           checked={anonymous}
-          onChange={() => setAnonymous((current) => !current)}
+          onChange={toggleAnonymous}
           className="mt-1 size-4 shrink-0 cursor-pointer accent-primary"
         />
         <span>
