@@ -4,6 +4,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import type { AuthProvider } from '@perimeter/auth';
 import { App } from '../src/app';
 import { initialsOf } from '../src/honorees';
+import { writerTag } from '../src/note-in-progress';
 
 // The form submits through a React Query mutation, which needs an ApiClient +
 // QueryClient context the test doesn't provide. Mock the hook so each test can
@@ -132,28 +133,41 @@ describe('celebration-notes widget App', () => {
     typeNote('  Thank you for everything!  ');
     fireEvent.click(screen.getByRole('checkbox', { name: /send anonymously/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Send note' }));
-    const [sent, options] = mutate.mock.calls[0] as [unknown, { onSuccess?: unknown }];
+    const [sent] = mutate.mock.calls[0] as [unknown];
     expect(sent).toEqual({
       honoree: 'randy-schlichting',
       message: 'Thank you for everything!',
       anonymous: true,
     });
-    expect(typeof options.onSuccess).toBe('function');
   });
 
-  it('forgets the note once it is sent', () => {
-    mutate.mockImplementation((_note: unknown, options: { onSuccess: () => void }) =>
-      options.onSuccess(),
+  it('forgets the saved note as soon as it is sent, before any answer', () => {
+    render(<App config={config} auth={fakeAuth('alice')} />);
+    chooseRandy();
+    typeNote('Thank you for everything!');
+    fireEvent.click(screen.getByRole('button', { name: 'Send note' }));
+    expect(savedNote()).toBeNull();
+  });
+
+  it('keeps the saved note again if sending fails', () => {
+    mutate.mockImplementation((_note: unknown, options: { onError: () => void }) =>
+      options.onError(),
     );
     render(<App config={config} auth={fakeAuth('alice')} />);
     chooseRandy();
     typeNote('Thank you for everything!');
     fireEvent.click(screen.getByRole('button', { name: 'Send note' }));
-    expect(savedNote()).toEqual({
-      honoree: 'randy-schlichting',
-      draft: { message: '', anonymous: false },
-      writer: null,
-    });
+    expect(savedNote()).toMatchObject({ draft: { message: 'Thank you for everything!' } });
+  });
+
+  it('starts on the cards after a reload once the note is sent', () => {
+    const { unmount } = render(<App config={config} auth={fakeAuth('alice')} />);
+    chooseRandy();
+    typeNote('Thank you for everything!');
+    fireEvent.click(screen.getByRole('button', { name: 'Send note' }));
+    unmount();
+    render(<App config={config} auth={fakeAuth('alice')} />);
+    expectCards();
   });
 
   it('keeps Send disabled until something is written', () => {
@@ -229,8 +243,16 @@ describe('celebration-notes widget App', () => {
     expect(savedNote()).toEqual({
       honoree: 'randy-schlichting',
       draft: { message: 'Thank you for everything!', anonymous: true },
-      writer: 'token:alice',
+      writer: writerTag('token:alice'),
     });
+  });
+
+  it('never copies the sign-in token into storage', () => {
+    // A token that isn't a JWT with a `sub` is its own subject at the runtime.
+    render(<App config={config} auth={fakeAuth('opaque-bearer-token-123')} />);
+    chooseRandy();
+    typeNote('Thank you for everything!');
+    expect(sessionStorage.getItem(NOTE_KEY)).not.toContain('opaque-bearer-token-123');
   });
 
   it('gives the note back when the same person signs in again', () => {
@@ -294,7 +316,7 @@ describe('celebration-notes widget App', () => {
       JSON.stringify({
         honoree: 'randy-schlichting',
         draft: { message: 'Thank you for everything!', anonymous: true },
-        writer: 'token:alice',
+        writer: writerTag('token:alice'),
       }),
     );
     render(<App config={config} auth={fakeAuth('alice')} />);

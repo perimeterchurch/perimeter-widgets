@@ -9,32 +9,56 @@ export interface NoteDraft {
 export const EMPTY_DRAFT: NoteDraft = { message: '', anonymous: false };
 
 /**
+ * Who typed a draft, as a one-way tag of the runtime's `tokenSubject`. Never
+ * the subject itself: for a token that isn't a JWT with a `sub`, the subject
+ * is the raw bearer token, which must not be copied into storage.
+ */
+export type WriterTag = string & { readonly __brand: 'WriterTag' };
+
+/**
+ * The tag for a signed-in person. A 53-bit non-cryptographic hash: it only has
+ * to tell two people on one page apart, and it reveals nothing usable about a
+ * high-entropy token.
+ */
+export function writerTag(subject: string): WriterTag {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < subject.length; i++) {
+    const ch = subject.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36) as WriterTag;
+}
+
+/**
  * The note the visitor is on: who it is to, what they have typed, and who typed
- * it. `writer` is the signed-in person's subject (the runtime's
- * `tokenSubject`), or null while the draft holds nothing anyone typed.
+ * it. `writer` is null while the draft holds nothing anyone typed.
  */
 export interface SavedNote {
   honoree: CelebrationHonoree;
   draft: NoteDraft;
-  writer: string | null;
+  writer: WriterTag | null;
 }
 
 /** A saved note as read back, before its honoree is checked against the widget's own. */
 export interface StoredNote {
   honoree: string;
   draft: NoteDraft;
-  writer: string | null;
+  writer: WriterTag | null;
 }
 
 /**
- * The note in progress for someone else who signs in on the same page: the
- * person it is to, but not another member's words.
+ * The note in progress as `reader` may see it: someone other than its writer
+ * gets the person it is to, but not another member's words.
  */
-export function noteForSubject<N extends { draft: NoteDraft; writer: string | null }>(
+export function noteForReader<N extends { draft: NoteDraft; writer: WriterTag | null }>(
   note: N,
-  subject: string | null,
+  reader: WriterTag | null,
 ): N {
-  const writtenBySomeoneElse = note.writer !== null && subject !== null && subject !== note.writer;
+  const writtenBySomeoneElse = note.writer !== null && reader !== null && reader !== note.writer;
   return writtenBySomeoneElse ? { ...note, draft: EMPTY_DRAFT, writer: null } : note;
 }
 
@@ -79,5 +103,5 @@ function parseStoredNote(value: unknown): StoredNote | null {
   if (writer !== null && typeof writer !== 'string') return null;
   const { message, anonymous } = draft as { message?: unknown; anonymous?: unknown };
   if (typeof message !== 'string' || typeof anonymous !== 'boolean') return null;
-  return { honoree, draft: { message, anonymous }, writer };
+  return { honoree, draft: { message, anonymous }, writer: writer as WriterTag | null };
 }

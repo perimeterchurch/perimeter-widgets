@@ -3,7 +3,7 @@
 // when its signed-in person goes away, so state kept only in React is lost.
 // These cases render the widget the way a page does to prove the note in
 // progress survives that.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   act,
   fireEvent,
@@ -95,6 +95,31 @@ describe('celebration-notes mounted on a page', () => {
     await waitFor(() => expect(view.getByLabelText('Your note')).toHaveValue(''));
     expect(view.getByText('To Randy Schlichting')).toBeInTheDocument();
     expect(host.shadowRoot?.textContent).not.toContain("Alice's words");
+  });
+
+  it("doesn't bring back a note that was sent when the session ended mid-send", async () => {
+    // The request is still on its way when the session ends.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>(() => undefined)),
+    );
+    const auth = fakeAuth(jwt('alice'));
+    const view = mountWidget(auth);
+    await writeToRandy(view, 'Thank you for everything!');
+    fireEvent.click(view.getByRole('button', { name: 'Send note' }));
+
+    // The note left with the request, so the remount has nothing to reopen.
+    act(() => auth.emit(null));
+    await waitFor(() =>
+      expect(view.getByRole('button', { name: /write a note to bob carter/i })).toBeInTheDocument(),
+    );
+    act(() => auth.emit(jwt('alice')));
+
+    await waitFor(() =>
+      expect(view.getByRole('button', { name: /write a note to bob carter/i })).toBeInTheDocument(),
+    );
+    expect(host.shadowRoot?.textContent).not.toContain('Thank you for everything!');
+    vi.unstubAllGlobals();
   });
 
   it('reopens the note after the page reloads from MP signed in', async () => {

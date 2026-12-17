@@ -16,8 +16,10 @@ export interface NoteFormProps {
   /** The text and anonymous choice so far; held by the App so it outlives this form. */
   draft: NoteDraft;
   onDraftChange: (draft: NoteDraft) => void;
-  /** The note was accepted: its draft is done with. */
-  onSent: () => void;
+  /** The note is on its way: stop keeping a copy to come back to. */
+  onSending: () => void;
+  /** Sending failed while this form was still up: keep the copy again. */
+  onSendFailed: () => void;
   /** Back to the picker — from "Back" before sending, or "Send another note" after. */
   onDone: () => void;
 }
@@ -32,7 +34,8 @@ export function NoteForm({
   honoree,
   draft,
   onDraftChange,
-  onSent,
+  onSending,
+  onSendFailed,
   onDone,
 }: NoteFormProps): React.JSX.Element {
   const { message, anonymous } = draft;
@@ -42,9 +45,10 @@ export function NoteForm({
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>): void {
     event.preventDefault();
+    onSending();
     submit.mutate(
       { honoree: honoree.id, message: message.trim(), anonymous },
-      { onSuccess: onSent },
+      { onError: onSendFailed },
     );
   }
 

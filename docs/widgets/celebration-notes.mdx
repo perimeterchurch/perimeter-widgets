@@ -29,12 +29,18 @@ member's session expires while they write, the form gives way to the sign-in
 prompt for that person, and the note comes back when they sign in again, or
 when MP sends them back signed in.
 
-The saved note records who typed it (the runtime's `tokenSubject`). Someone
-else who signs in on the same page gets the same person to write to but an
-empty note, so the runtime's rule that one member's data never reaches the next
-still holds. The note is forgotten once it is sent, or when the visitor goes
-**Back** to the cards. `tests/mount.test.tsx` covers these cases through the
-real `mount()`.
+The saved note records who typed it, as a one-way tag of the runtime's
+`tokenSubject` (`writerTag`), never the subject itself, which for a token that
+isn't a JWT with a `sub` is the raw bearer token. Someone else who signs in on
+the same page gets the same person to write to but an empty note, so the
+runtime's rule that one member's data never reaches the next still holds.
+
+The saved copy is dropped the moment **Send note** is pressed, not when the API
+answers: if the session ends mid-send and the widget remounts, there is no copy
+to bring back a note that already went. If sending fails while the form is
+still up, the copy is kept again. After a send, a reload starts on the cards.
+It is also dropped when the visitor goes **Back** to the cards.
+`tests/mount.test.tsx` covers these cases through the real `mount()`.
 
 The sign-in and note-sending code live in this widget, not in
 `@perimeter/auth` or `@perimeter/api-hooks`, so adding it changed no shared

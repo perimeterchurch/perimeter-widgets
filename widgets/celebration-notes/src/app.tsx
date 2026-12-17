@@ -8,10 +8,12 @@ import { honoreesWithPhotos, type Honoree } from './honorees';
 import { mpAppRootOnPage, startMPSignIn } from './mp-sign-in';
 import {
   EMPTY_DRAFT,
-  noteForSubject,
+  noteForReader,
   readSavedNote,
   saveNote,
+  writerTag,
   type NoteDraft,
+  type WriterTag,
 } from './note-in-progress';
 
 export interface AppProps {
@@ -22,11 +24,15 @@ export interface AppProps {
   auth: AuthProvider;
 }
 
-/** The note on screen: who it is to, the draft, and who typed the draft. */
+/**
+ * The note on screen: who it is to, the draft, who typed the draft, and whether
+ * it has been sent (or is on its way), after which it is no longer saved.
+ */
 interface OpenNote {
   honoree: Honoree;
   draft: NoteDraft;
-  writer: string | null;
+  writer: WriterTag | null;
+  sent: boolean;
 }
 
 /**
@@ -40,7 +46,8 @@ interface OpenNote {
  * when the signed-in person goes away (expiry, sign-out), and the Sign in
  * button leaves the page for MP. The draft comes back for the person who typed
  * it, or while signed out; someone else signing in gets the same person to
- * write to but an empty note.
+ * write to but an empty note. Once sent, the saved copy is gone, so a reload
+ * or remount starts on the cards.
  */
 export function App({ config, auth }: AppProps): React.JSX.Element {
   const honorees = honoreesWithPhotos({
@@ -52,8 +59,9 @@ export function App({ config, auth }: AppProps): React.JSX.Element {
     setSubject(tokenSubject(auth.getToken()));
     return auth.onChange((token) => setSubject(tokenSubject(token)));
   }, [auth]);
+  const reader = subject === null ? null : writerTag(subject);
   const [savedNote, setNote] = React.useState(() => openSavedNote(honorees));
-  const note = savedNote === null ? null : noteForSubject(savedNote, subject);
+  const note = savedNote === null ? null : noteForReader(savedNote, reader);
   useSaveNote(note);
   const returnsFromCache = useReturnsFromBackForwardCache();
 
@@ -62,12 +70,15 @@ export function App({ config, auth }: AppProps): React.JSX.Element {
   const signIn =
     note !== null && mpAppRoot !== null ? (): Promise<boolean> => startMPSignIn(mpAppRoot) : null;
 
-  const choose = (honoree: Honoree): void => setNote({ honoree, draft: EMPTY_DRAFT, writer: null });
+  const choose = (honoree: Honoree): void =>
+    setNote({ honoree, draft: EMPTY_DRAFT, writer: null, sent: false });
   const backToCards = (): void => setNote(null);
   const updateDraft = (draft: NoteDraft): void =>
-    setNote(note === null ? null : { ...note, draft, writer: subject });
-  const clearDraft = (): void =>
-    setNote(note === null ? null : { ...note, draft: EMPTY_DRAFT, writer: null });
+    setNote(note === null ? null : { ...note, draft, writer: reader, sent: false });
+  // Marked sent as the request leaves, not when it answers: if the form is gone
+  // by then (the session ended mid-send), nothing would clear the saved copy,
+  // and the member would get back a note they had already sent.
+  const markSent = (sent: boolean): void => setNote(note === null ? null : { ...note, sent });
 
   return (
     <div className="@container mx-auto grid max-w-3xl gap-6 p-4 text-left">
@@ -78,7 +89,8 @@ export function App({ config, auth }: AppProps): React.JSX.Element {
           honoree={note.honoree}
           draft={note.draft}
           onDraftChange={updateDraft}
-          onSent={clearDraft}
+          onSending={() => markSent(true)}
+          onSendFailed={() => markSent(false)}
           onDone={backToCards}
         />
       ) : (
@@ -99,15 +111,17 @@ function openSavedNote(honorees: Honoree[]): OpenNote | null {
   const saved = readSavedNote();
   const honoree = honorees.find((h) => h.id === saved?.honoree);
   return saved !== null && honoree !== undefined
-    ? { honoree, draft: saved.draft, writer: saved.writer }
+    ? { honoree, draft: saved.draft, writer: saved.writer, sent: false }
     : null;
 }
 
+/** Keeps the saved copy in step with the note on screen; a sent note has none. */
 function useSaveNote(note: OpenNote | null): void {
-  const honoree = note?.honoree.id ?? null;
-  const message = note?.draft.message ?? '';
-  const anonymous = note?.draft.anonymous ?? false;
-  const writer = note?.writer ?? null;
+  const kept = note !== null && !note.sent ? note : null;
+  const honoree = kept?.honoree.id ?? null;
+  const message = kept?.draft.message ?? '';
+  const anonymous = kept?.draft.anonymous ?? false;
+  const writer = kept?.writer ?? null;
   React.useEffect(() => {
     saveNote(honoree === null ? null : { honoree, draft: { message, anonymous }, writer });
   }, [honoree, message, anonymous, writer]);
