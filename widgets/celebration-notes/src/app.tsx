@@ -1,5 +1,6 @@
 import * as React from 'react';
 import type { AuthProvider } from '@perimeter/auth';
+import { tokenSubject } from '@perimeter/widget-runtime';
 import { HonoreePicker } from './components/HonoreePicker';
 import { NoteForm } from './components/NoteForm';
 import { SignInPrompt } from './components/SignInPrompt';
@@ -7,11 +8,11 @@ import { honoreesWithPhotos, type Honoree } from './honorees';
 import { mpAppRootOnPage, startMPSignIn } from './mp-sign-in';
 import {
   EMPTY_DRAFT,
-  clearPendingNote,
-  readPendingNote,
-  rememberPendingNote,
+  noteForSubject,
+  readSavedNote,
+  saveNote,
   type NoteDraft,
-} from './pending-note';
+} from './note-in-progress';
 
 export interface AppProps {
   config: {
@@ -21,9 +22,11 @@ export interface AppProps {
   auth: AuthProvider;
 }
 
-interface NoteInProgress {
+/** The note on screen: who it is to, the draft, and who typed the draft. */
+interface OpenNote {
   honoree: Honoree;
   draft: NoteDraft;
+  writer: string | null;
 }
 
 /**
@@ -32,50 +35,50 @@ interface NoteInProgress {
  * There is no heading: the host page introduces the widget above it.
  *
  * Anyone sees the cards; sign-in is asked for only once a person is chosen.
- * The session is watched, not read once — MP's script writes the token after
- * this widget mounts, and it can also expire mid-note. The draft lives here,
- * not in the form, so a session that drops while the visitor types doesn't
- * take their text with it; the Sign in button saves it before leaving for MP,
- * and it is picked up again on the way back.
+ * The note on screen is saved to sessionStorage on every change and read back
+ * on mount, because this widget does not stay mounted: the runtime remounts it
+ * when the signed-in person goes away (expiry, sign-out), and the Sign in
+ * button leaves the page for MP. The draft comes back for the person who typed
+ * it, or while signed out; someone else signing in gets the same person to
+ * write to but an empty note.
  */
 export function App({ config, auth }: AppProps): React.JSX.Element {
   const honorees = honoreesWithPhotos({
     bobCarterPhotoUrl: config.bobCarterPhotoUrl,
     randySchlichtingPhotoUrl: config.randySchlichtingPhotoUrl,
   });
-  const [note, setNote] = React.useState<NoteInProgress | null>(() =>
-    noteResumedFromSignIn(honorees),
-  );
-  // Resume the saved note once: clear it so a later visit starts on the cards.
-  React.useEffect(clearPendingNote, []);
-  const [signedIn, setSignedIn] = React.useState(() => auth.isAuthenticated());
-  React.useEffect(() => auth.onChange(() => setSignedIn(auth.isAuthenticated())), [auth]);
+  const [subject, setSubject] = React.useState(() => tokenSubject(auth.getToken()));
+  React.useEffect(() => {
+    setSubject(tokenSubject(auth.getToken()));
+    return auth.onChange((token) => setSubject(tokenSubject(token)));
+  }, [auth]);
+  const [savedNote, setNote] = React.useState(() => openSavedNote(honorees));
+  const note = savedNote === null ? null : noteForSubject(savedNote, subject);
+  useSaveNote(note);
   const returnsFromCache = useReturnsFromBackForwardCache();
 
   // MP's script is a plain tag in the page's HTML, so it is there (or not) by mount.
   const [mpAppRoot] = React.useState(mpAppRootOnPage);
   const signIn =
-    note !== null && mpAppRoot !== null
-      ? (): Promise<boolean> => {
-          rememberPendingNote({ honoree: note.honoree.id, draft: note.draft });
-          return startMPSignIn(mpAppRoot);
-        }
-      : null;
+    note !== null && mpAppRoot !== null ? (): Promise<boolean> => startMPSignIn(mpAppRoot) : null;
 
-  const choose = (honoree: Honoree): void => setNote({ honoree, draft: EMPTY_DRAFT });
+  const choose = (honoree: Honoree): void => setNote({ honoree, draft: EMPTY_DRAFT, writer: null });
   const backToCards = (): void => setNote(null);
   const updateDraft = (draft: NoteDraft): void =>
-    setNote((current) => (current === null ? null : { ...current, draft }));
+    setNote(note === null ? null : { ...note, draft, writer: subject });
+  const clearDraft = (): void =>
+    setNote(note === null ? null : { ...note, draft: EMPTY_DRAFT, writer: null });
 
   return (
     <div className="@container mx-auto grid max-w-3xl gap-6 p-4 text-left">
       {note === null ? (
         <HonoreePicker honorees={honorees} onChoose={choose} />
-      ) : signedIn ? (
+      ) : subject !== null ? (
         <NoteForm
           honoree={note.honoree}
           draft={note.draft}
           onDraftChange={updateDraft}
+          onSent={clearDraft}
           onDone={backToCards}
         />
       ) : (
@@ -92,25 +95,34 @@ export function App({ config, auth }: AppProps): React.JSX.Element {
   );
 }
 
-function noteResumedFromSignIn(honorees: Honoree[]): NoteInProgress | null {
-  const pending = readPendingNote();
-  const honoree = honorees.find((h) => h.id === pending?.honoree);
-  return pending !== null && honoree !== undefined ? { honoree, draft: pending.draft } : null;
+function openSavedNote(honorees: Honoree[]): OpenNote | null {
+  const saved = readSavedNote();
+  const honoree = honorees.find((h) => h.id === saved?.honoree);
+  return saved !== null && honoree !== undefined
+    ? { honoree, draft: saved.draft, writer: saved.writer }
+    : null;
+}
+
+function useSaveNote(note: OpenNote | null): void {
+  const honoree = note?.honoree.id ?? null;
+  const message = note?.draft.message ?? '';
+  const anonymous = note?.draft.anonymous ?? false;
+  const writer = note?.writer ?? null;
+  React.useEffect(() => {
+    saveNote(honoree === null ? null : { honoree, draft: { message, anonymous }, writer });
+  }, [honoree, message, anonymous, writer]);
 }
 
 /**
  * Counts the times the browser restored this page from its back/forward cache,
  * as it can when the visitor presses Back on MP's sign-in page. A restored page
- * keeps its state, so the saved note is dropped too: it was for a sign-in that
- * didn't happen, and would otherwise reopen on the next visit.
+ * keeps its state, "Signing in…" included, so the prompt is remounted.
  */
 function useReturnsFromBackForwardCache(): number {
   const [returns, setReturns] = React.useState(0);
   React.useEffect(() => {
     function onPageShow(event: PageTransitionEvent): void {
-      if (!event.persisted) return;
-      clearPendingNote();
-      setReturns((n) => n + 1);
+      if (event.persisted) setReturns((n) => n + 1);
     }
     window.addEventListener('pageshow', onPageShow);
     return () => window.removeEventListener('pageshow', onPageShow);
