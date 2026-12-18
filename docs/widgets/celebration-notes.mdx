@@ -1,0 +1,97 @@
+---
+description: Signed-in members send a celebration note to Bob Carter or Randy Schlichting.
+---
+
+# celebration-notes
+
+Lets a signed-in member send a celebration note to **Bob Carter** or **Randy
+Schlichting** (helpdesk ticket 23903). The widget opens on two photo cards;
+choosing one swaps to that person's form — a message (up to 2,000 characters)
+and a **Send anonymously** checkbox — then to a thank-you screen with **Send
+another note**. It has no heading or intro text of its own: the host page
+introduces it above the widget.
+
+Anyone can see the cards (`auth: 'optional'`). Sign-in is asked for only once a
+visitor chooses a person: a signed-out visitor sees **Please sign in to send a
+note.** in place of the form, with a **Sign in** button and nothing more. The
+button does what MP's own Login link does (`src/mp-sign-in.ts`): it leaves for
+MP's sign-in page, and MP sends the visitor back to this page signed in. If the
+visitor presses the browser's Back on MP's page instead, the widget offers Sign
+in again; **Back** in the widget is never disabled.
+
+### The note in progress
+
+The note on screen (the person, the text and the anonymous choice) is saved to
+`sessionStorage` (this tab only) on every change, not just held in React state.
+It has to be: the widget runtime remounts an `auth: 'optional'` widget when its
+signed-in person goes away, and the Sign in button leaves the page. So if a
+member's session expires while they write, the form gives way to the sign-in
+prompt for that person, and the note comes back when they sign in again, or
+when MP sends them back signed in.
+
+The saved note records who typed it, as a one-way tag of the runtime's
+`tokenSubject` (`writerTag`), never the subject itself, which for a token that
+isn't a JWT with a `sub` is the raw bearer token. Someone else who signs in on
+the same page gets the same person to write to but an empty note, so the
+runtime's rule that one member's data never reaches the next still holds.
+
+The saved copy is dropped the moment **Send note** is pressed, not when the API
+answers: if the session ends mid-send and the widget remounts, there is no copy
+to bring back a note that already went. If sending fails while the form is
+still up, the copy is kept again. After a send, a reload starts on the cards.
+It is also dropped when the visitor goes **Back** to the cards.
+`tests/mount.test.tsx` covers these cases through the real `mount()`.
+
+The sign-in and note-sending code live in this widget, not in
+`@perimeter/auth` or `@perimeter/api-hooks`, so adding it changed no shared
+package or other widget.
+
+The button needs MP's `MPWidgets.js` script on the page, which finishes the
+sign-in on the return trip — perimeter.org pages with MP's login on them have
+it. Without it (or if MP's sign-in configuration can't be read), the button is
+left out and the prompt is just the one line; the visitor signs in with the
+page's own login link. Either way the widget watches the session and opens the
+form as soon as the visitor is signed in.
+
+The endpoint still requires a signed-in member, and sign-in is its bot gate,
+so there is no reCAPTCHA.
+
+## Embed
+
+```html
+<script src="https://widgets.perimeter.org/loader.js" async></script>
+<div data-perimeter-widget="celebration-notes"></div>
+```
+
+The photos default to Bob's and Randy's MP staff headshots (their `Employees`
+records, the same images the staff directory uses), served from MP's public
+`/files/{guid}` endpoint as the 120px thumbnail — the originals are 4–6 MB
+PNGs. Pass a photo attribute only to override one.
+
+## Config
+
+The widget reads its config from `data-*` attributes on the placeholder div.
+`src/widget.tsx` holds the zod schema (the source of truth for options and
+defaults).
+
+| Attribute                          | Type   | Default                                                          | Description                                                     |
+| ---------------------------------- | ------ | ---------------------------------------------------------------- | --------------------------------------------------------------- |
+| `data-bob-carter-photo-url`        | string | MP staff headshot (Employee 114)                                 | Bob Carter's photo; his initials show if it fails to load       |
+| `data-randy-schlichting-photo-url` | string | MP staff headshot (Employee 198)                                 | Randy Schlichting's photo; his initials show if it fails to load |
+| `data-api-url`                     | string | —                                                                | Override the perimeter-api base URL (advanced)                  |
+
+## Data
+
+Backed by perimeter-api's authenticated celebration-notes endpoint, called by
+`src/use-submit-celebration-note.ts`:
+
+- `POST /api/celebration-notes` — body `{ honoree: 'bob-carter' |
+  'randy-schlichting', message, anonymous }`, returns `201 { submitted: true }`.
+  Each note becomes a Staff Only `Feedback_Entries` row under the person's
+  Feedback Type, which staff read in MP views. See perimeter-api's
+  `docs/domains/celebration-notes.md`.
+
+**Anonymous** files the note under a placeholder contact, so staff reading the
+views don't see who sent it. The sender is still recorded in MP's audit history
+and perimeter-api's logs, which is why the checkbox says only that the name
+"won't be shown with your note".
