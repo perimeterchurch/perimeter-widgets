@@ -7,7 +7,7 @@
   "rewrites": [
     {
       "source": "/celebration-notes/latest.js",
-      "destination": "/celebration-notes/0.1.0/index.js"
+      "destination": "/celebration-notes/0.1.1/index.js"
     },
     {
       "source": "/community-group-finder/latest.js",
