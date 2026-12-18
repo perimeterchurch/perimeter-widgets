@@ -4,6 +4,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import type { AuthProvider } from '@perimeter/auth';
 import { App } from '../src/app';
 import { initialsOf } from '../src/honorees';
+import { writerTag } from '../src/note-in-progress';
 
 // The form submits through a React Query mutation, which needs an ApiClient +
 // QueryClient context the test doesn't provide. Mock the hook so each test can
@@ -35,15 +36,19 @@ function onPageWithMPScript(leaves = true): void {
 const config = {};
 
 /**
- * A stand-in for the MP session: starts signed in or out; `completeSignIn`
- * plays MP's sign-in finishing and the token appearing; `expire` plays the
- * token running out with no silent refresh.
+ * A stand-in for the MP session, holding one person's token or none.
+ * `signIn(token)` plays MP's sign-in finishing; `expire` plays the token
+ * running out with no silent refresh.
  */
 function fakeAuth(
-  signedIn: boolean,
-): AuthProvider & { completeSignIn: () => void; expire: () => void } {
-  let token: string | null = signedIn ? 'token' : null;
+  initial: string | null,
+): AuthProvider & { signIn: (token?: string) => void; expire: () => void } {
+  let token = initial;
   const listeners = new Set<(token: string | null) => void>();
+  const emit = (next: string | null): void => {
+    token = next;
+    listeners.forEach((cb) => cb(token));
+  };
   return {
     getToken: () => token,
     isAuthenticated: () => token !== null,
@@ -51,18 +56,16 @@ function fakeAuth(
       listeners.add(cb);
       return () => listeners.delete(cb);
     },
-    completeSignIn: () => {
-      token = 'token';
-      listeners.forEach((cb) => cb(token));
-    },
-    expire: () => {
-      token = null;
-      listeners.forEach((cb) => cb(token));
-    },
+    signIn: (next = 'alice') => emit(next),
+    expire: () => emit(null),
   };
 }
 
-const PENDING_KEY = 'celebration-notes:pending-note';
+const NOTE_KEY = 'celebration-notes:note-in-progress';
+
+function savedNote(): unknown {
+  return JSON.parse(sessionStorage.getItem(NOTE_KEY) ?? 'null');
+}
 
 function typeNote(text: string): void {
   fireEvent.change(screen.getByLabelText('Your note'), { target: { value: text } });
@@ -77,10 +80,12 @@ function returnFromBackForwardCache(): void {
   });
 }
 
-const signedIn = fakeAuth(true);
-
 function chooseRandy(): void {
   fireEvent.click(screen.getByRole('button', { name: /write a note to randy schlichting/i }));
+}
+
+function expectCards(): void {
+  expect(screen.getByRole('button', { name: /write a note to bob carter/i })).toBeInTheDocument();
 }
 
 beforeEach(() => {
@@ -94,9 +99,9 @@ beforeEach(() => {
 
 describe('celebration-notes widget App', () => {
   it('opens on a card for each person, with no heading of its own', () => {
-    render(<App config={config} auth={signedIn} />);
+    render(<App config={config} auth={fakeAuth('alice')} />);
     expect(screen.queryByRole('heading')).toBeNull();
-    expect(screen.getByRole('button', { name: /write a note to bob carter/i })).toBeInTheDocument();
+    expectCards();
     expect(
       screen.getByRole('button', { name: /write a note to randy schlichting/i }),
     ).toBeInTheDocument();
@@ -106,7 +111,7 @@ describe('celebration-notes widget App', () => {
     const { container } = render(
       <App
         config={{ ...config, bobCarterPhotoUrl: 'https://example.com/bob.jpg' }}
-        auth={signedIn}
+        auth={fakeAuth('alice')}
       />,
     );
     expect(container.querySelector('img[src="https://example.com/bob.jpg"]')).not.toBeNull();
@@ -114,122 +119,167 @@ describe('celebration-notes widget App', () => {
   });
 
   it("opens the chosen person's form and goes back to the cards", () => {
-    render(<App config={config} auth={signedIn} />);
+    render(<App config={config} auth={fakeAuth('alice')} />);
     chooseRandy();
     expect(screen.getByText('To Randy Schlichting')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(screen.getByRole('button', { name: /write a note to bob carter/i })).toBeInTheDocument();
+    expectCards();
+    expect(savedNote()).toBeNull();
   });
 
   it('sends the honoree, the trimmed message and the anonymous flag', () => {
-    render(<App config={config} auth={signedIn} />);
+    render(<App config={config} auth={fakeAuth('alice')} />);
     chooseRandy();
-    fireEvent.change(screen.getByLabelText('Your note'), {
-      target: { value: '  Thank you for everything!  ' },
-    });
+    typeNote('  Thank you for everything!  ');
     fireEvent.click(screen.getByRole('checkbox', { name: /send anonymously/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Send note' }));
-    expect(mutate).toHaveBeenCalledWith({
+    const [sent] = mutate.mock.calls[0] as [unknown];
+    expect(sent).toEqual({
       honoree: 'randy-schlichting',
       message: 'Thank you for everything!',
       anonymous: true,
     });
   });
 
+  it('forgets the saved note as soon as it is sent, before any answer', () => {
+    render(<App config={config} auth={fakeAuth('alice')} />);
+    chooseRandy();
+    typeNote('Thank you for everything!');
+    fireEvent.click(screen.getByRole('button', { name: 'Send note' }));
+    expect(savedNote()).toBeNull();
+  });
+
+  it('keeps the saved note again if sending fails', () => {
+    mutate.mockImplementation((_note: unknown, options: { onError: () => void }) =>
+      options.onError(),
+    );
+    render(<App config={config} auth={fakeAuth('alice')} />);
+    chooseRandy();
+    typeNote('Thank you for everything!');
+    fireEvent.click(screen.getByRole('button', { name: 'Send note' }));
+    expect(savedNote()).toMatchObject({ draft: { message: 'Thank you for everything!' } });
+  });
+
+  it('starts on the cards after a reload once the note is sent', () => {
+    const { unmount } = render(<App config={config} auth={fakeAuth('alice')} />);
+    chooseRandy();
+    typeNote('Thank you for everything!');
+    fireEvent.click(screen.getByRole('button', { name: 'Send note' }));
+    unmount();
+    render(<App config={config} auth={fakeAuth('alice')} />);
+    expectCards();
+  });
+
   it('keeps Send disabled until something is written', () => {
-    render(<App config={config} auth={signedIn} />);
+    render(<App config={config} auth={fakeAuth('alice')} />);
     chooseRandy();
     expect(screen.getByRole('button', { name: 'Send note' })).toBeDisabled();
   });
 
   it('thanks the sender once the note is sent', () => {
     mutationState = { isPending: false, isSuccess: true, isError: false };
-    render(<App config={config} auth={signedIn} />);
+    render(<App config={config} auth={fakeAuth('alice')} />);
     chooseRandy();
     expect(screen.getByText(/your note to randy schlichting has been sent/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Send another note' }));
-    expect(screen.getByRole('button', { name: /write a note to bob carter/i })).toBeInTheDocument();
+    expectCards();
   });
 
   it('shows an error when sending fails', () => {
     mutationState = { isPending: false, isSuccess: false, isError: true };
-    render(<App config={config} auth={signedIn} />);
+    render(<App config={config} auth={fakeAuth('alice')} />);
     chooseRandy();
     expect(screen.getByRole('alert')).toHaveTextContent(/something went wrong/i);
   });
 
   it('shows the cards when signed out, and asks for sign-in once a person is chosen', () => {
-    render(<App config={config} auth={fakeAuth(false)} />);
-    expect(screen.getByRole('button', { name: /write a note to bob carter/i })).toBeInTheDocument();
+    render(<App config={config} auth={fakeAuth(null)} />);
+    expectCards();
     chooseRandy();
     expect(screen.getByText(/please sign in to send a note/i)).toBeInTheDocument();
     expect(screen.queryByLabelText('Your note')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(screen.getByRole('button', { name: /write a note to bob carter/i })).toBeInTheDocument();
+    expectCards();
   });
 
   it("leaves out the Sign in button when the page can't start sign-in", () => {
-    render(<App config={config} auth={fakeAuth(false)} />);
+    render(<App config={config} auth={fakeAuth(null)} />);
     chooseRandy();
     expect(screen.getByText('Please sign in to send a note.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
   });
 
   it('opens the form as soon as the visitor signs in', () => {
-    const auth = fakeAuth(false);
+    const auth = fakeAuth(null);
     render(<App config={config} auth={auth} />);
     chooseRandy();
-    act(() => auth.completeSignIn());
+    act(() => auth.signIn());
     expect(screen.getByLabelText('Your note')).toBeInTheDocument();
     expect(screen.getByText('To Randy Schlichting')).toBeInTheDocument();
   });
 
-  it('offers a Sign in button that remembers the chosen person before leaving', async () => {
+  it('has the chosen person saved before Sign in leaves the page', async () => {
     onPageWithMPScript();
-    render(<App config={config} auth={fakeAuth(false)} />);
+    render(<App config={config} auth={fakeAuth(null)} />);
     chooseRandy();
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     // Let the sign-in promise settle.
     await act(() => Promise.resolve());
     expect(mpSignIn.start).toHaveBeenCalledWith(MP_ROOT);
-    expect(JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? 'null')).toEqual({
+    expect(savedNote()).toEqual({
       honoree: 'randy-schlichting',
       draft: { message: '', anonymous: false },
+      writer: null,
     });
     expect(screen.getByRole('button', { name: /signing in/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
   });
 
-  it('keeps the note being written when the session expires, and gives it back on sign-in', () => {
-    const auth = fakeAuth(true);
-    render(<App config={config} auth={auth} />);
+  it('saves the note on every change, with who wrote it', () => {
+    render(<App config={config} auth={fakeAuth('alice')} />);
     chooseRandy();
     typeNote('Thank you for everything!');
     fireEvent.click(screen.getByRole('checkbox', { name: /send anonymously/i }));
-    act(() => auth.expire());
-    expect(screen.getByText('Please sign in to send a note.')).toBeInTheDocument();
-    act(() => auth.completeSignIn());
-    expect(screen.getByLabelText('Your note')).toHaveValue('Thank you for everything!');
-    expect(screen.getByRole('checkbox', { name: /send anonymously/i })).toBeChecked();
+    expect(savedNote()).toEqual({
+      honoree: 'randy-schlichting',
+      draft: { message: 'Thank you for everything!', anonymous: true },
+      writer: writerTag('token:alice'),
+    });
   });
 
-  it('saves the note being written before leaving for sign-in', async () => {
-    onPageWithMPScript();
-    const auth = fakeAuth(true);
+  it('never copies the sign-in token into storage', () => {
+    // A token that isn't a JWT with a `sub` is its own subject at the runtime.
+    render(<App config={config} auth={fakeAuth('opaque-bearer-token-123')} />);
+    chooseRandy();
+    typeNote('Thank you for everything!');
+    expect(sessionStorage.getItem(NOTE_KEY)).not.toContain('opaque-bearer-token-123');
+  });
+
+  it('gives the note back when the same person signs in again', () => {
+    const auth = fakeAuth('alice');
     render(<App config={config} auth={auth} />);
     chooseRandy();
     typeNote('Thank you for everything!');
     act(() => auth.expire());
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-    await act(() => Promise.resolve());
-    expect(JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? 'null')).toEqual({
-      honoree: 'randy-schlichting',
-      draft: { message: 'Thank you for everything!', anonymous: false },
-    });
+    expect(screen.getByText('Please sign in to send a note.')).toBeInTheDocument();
+    act(() => auth.signIn('alice'));
+    expect(screen.getByLabelText('Your note')).toHaveValue('Thank you for everything!');
+  });
+
+  it("doesn't give one person's note to someone else who signs in", () => {
+    const auth = fakeAuth('alice');
+    render(<App config={config} auth={auth} />);
+    chooseRandy();
+    typeNote("Alice's words");
+    act(() => auth.expire());
+    act(() => auth.signIn('bob'));
+    expect(screen.getByText('To Randy Schlichting')).toBeInTheDocument();
+    expect(screen.getByLabelText('Your note')).toHaveValue('');
+    expect(sessionStorage.getItem(NOTE_KEY)).not.toContain("Alice's words");
   });
 
   it("starts a new person's note empty", () => {
-    render(<App config={config} auth={signedIn} />);
+    render(<App config={config} auth={fakeAuth('alice')} />);
     chooseRandy();
     typeNote('For Randy');
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
@@ -239,7 +289,7 @@ describe('celebration-notes widget App', () => {
 
   it('resets Sign in when the browser brings the page back from MP', async () => {
     onPageWithMPScript();
-    render(<App config={config} auth={fakeAuth(false)} />);
+    render(<App config={config} auth={fakeAuth(null)} />);
     chooseRandy();
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     await act(() => Promise.resolve());
@@ -247,12 +297,11 @@ describe('celebration-notes widget App', () => {
     returnFromBackForwardCache();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
     expect(screen.getByText('To Randy Schlichting')).toBeInTheDocument();
-    expect(sessionStorage.getItem(PENDING_KEY)).toBeNull();
   });
 
   it("drops the Sign in button when sign-in can't start", async () => {
     onPageWithMPScript(false);
-    render(<App config={config} auth={fakeAuth(false)} />);
+    render(<App config={config} auth={fakeAuth(null)} />);
     chooseRandy();
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     // Let the sign-in promise settle.
@@ -261,28 +310,25 @@ describe('celebration-notes widget App', () => {
     expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
   });
 
-  it('reopens the note on returning from sign-in, once', () => {
+  it('reopens the saved note for the person who wrote it', () => {
     sessionStorage.setItem(
-      PENDING_KEY,
+      NOTE_KEY,
       JSON.stringify({
         honoree: 'randy-schlichting',
         draft: { message: 'Thank you for everything!', anonymous: true },
+        writer: writerTag('token:alice'),
       }),
     );
-    const { unmount } = render(<App config={config} auth={signedIn} />);
+    render(<App config={config} auth={fakeAuth('alice')} />);
     expect(screen.getByText('To Randy Schlichting')).toBeInTheDocument();
     expect(screen.getByLabelText('Your note')).toHaveValue('Thank you for everything!');
     expect(screen.getByRole('checkbox', { name: /send anonymously/i })).toBeChecked();
-    expect(sessionStorage.getItem(PENDING_KEY)).toBeNull();
-    unmount();
-    render(<App config={config} auth={signedIn} />);
-    expect(screen.getByRole('button', { name: /write a note to bob carter/i })).toBeInTheDocument();
   });
 
   it("ignores a saved note it can't read", () => {
-    sessionStorage.setItem(PENDING_KEY, '{"honoree":"randy-schlichting"}');
-    render(<App config={config} auth={signedIn} />);
-    expect(screen.getByRole('button', { name: /write a note to bob carter/i })).toBeInTheDocument();
+    sessionStorage.setItem(NOTE_KEY, '{"honoree":"randy-schlichting"}');
+    render(<App config={config} auth={fakeAuth('alice')} />);
+    expectCards();
   });
 });
 

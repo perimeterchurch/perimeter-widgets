@@ -5,7 +5,7 @@ import { Button } from '@perimeter/ui/button';
 import { Spinner } from '@perimeter/ui/spinner';
 import { useSubmitCelebrationNote } from '../use-submit-celebration-note';
 import type { Honoree } from '../honorees';
-import type { NoteDraft } from '../pending-note';
+import type { NoteDraft } from '../note-in-progress';
 import { HonoreePhoto } from './HonoreePhoto';
 
 /** Matches Feedback_Entries.Description, which the endpoint also enforces. */
@@ -16,6 +16,10 @@ export interface NoteFormProps {
   /** The text and anonymous choice so far; held by the App so it outlives this form. */
   draft: NoteDraft;
   onDraftChange: (draft: NoteDraft) => void;
+  /** The note is on its way: stop keeping a copy to come back to. */
+  onSending: () => void;
+  /** Sending failed while this form was still up: keep the copy again. */
+  onSendFailed: () => void;
   /** Back to the picker — from "Back" before sending, or "Send another note" after. */
   onDone: () => void;
 }
@@ -30,6 +34,8 @@ export function NoteForm({
   honoree,
   draft,
   onDraftChange,
+  onSending,
+  onSendFailed,
   onDone,
 }: NoteFormProps): React.JSX.Element {
   const { message, anonymous } = draft;
@@ -39,7 +45,11 @@ export function NoteForm({
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>): void {
     event.preventDefault();
-    submit.mutate({ honoree: honoree.id, message: message.trim(), anonymous });
+    onSending();
+    submit.mutate(
+      { honoree: honoree.id, message: message.trim(), anonymous },
+      { onError: onSendFailed },
+    );
   }
 
   if (submit.isSuccess) {

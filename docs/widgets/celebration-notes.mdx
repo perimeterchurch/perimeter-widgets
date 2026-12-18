@@ -15,16 +15,32 @@ Anyone can see the cards (`auth: 'optional'`). Sign-in is asked for only once a
 visitor chooses a person: a signed-out visitor sees **Please sign in to send a
 note.** in place of the form, with a **Sign in** button and nothing more. The
 button does what MP's own Login link does (`src/mp-sign-in.ts`): it leaves for
-MP's sign-in page, and MP sends the visitor back to this page signed in. The
-widget saves the note in progress (the person, the text and the anonymous
-choice) in `sessionStorage` first, so the form reopens as the visitor left it,
-and clears it once read. If the visitor presses the browser's Back on MP's page
-instead, the widget drops the saved note and offers Sign in again; **Back** in
-the widget is never disabled.
+MP's sign-in page, and MP sends the visitor back to this page signed in. If the
+visitor presses the browser's Back on MP's page instead, the widget offers Sign
+in again; **Back** in the widget is never disabled.
 
-If the session expires while a signed-in member is writing, the form gives way
-to the sign-in prompt, but the note is kept: it comes back when they sign in
-again.
+### The note in progress
+
+The note on screen (the person, the text and the anonymous choice) is saved to
+`sessionStorage` (this tab only) on every change, not just held in React state.
+It has to be: the widget runtime remounts an `auth: 'optional'` widget when its
+signed-in person goes away, and the Sign in button leaves the page. So if a
+member's session expires while they write, the form gives way to the sign-in
+prompt for that person, and the note comes back when they sign in again, or
+when MP sends them back signed in.
+
+The saved note records who typed it, as a one-way tag of the runtime's
+`tokenSubject` (`writerTag`), never the subject itself, which for a token that
+isn't a JWT with a `sub` is the raw bearer token. Someone else who signs in on
+the same page gets the same person to write to but an empty note, so the
+runtime's rule that one member's data never reaches the next still holds.
+
+The saved copy is dropped the moment **Send note** is pressed, not when the API
+answers: if the session ends mid-send and the widget remounts, there is no copy
+to bring back a note that already went. If sending fails while the form is
+still up, the copy is kept again. After a send, a reload starts on the cards.
+It is also dropped when the visitor goes **Back** to the cards.
+`tests/mount.test.tsx` covers these cases through the real `mount()`.
 
 The sign-in and note-sending code live in this widget, not in
 `@perimeter/auth` or `@perimeter/api-hooks`, so adding it changed no shared
