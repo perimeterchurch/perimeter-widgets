@@ -18,6 +18,16 @@ const PHOTO_BOX = 'relative w-full overflow-hidden aspect-[4/5] bg-muted';
 const TILE_SHADE = 'absolute inset-0 bg-black/50';
 
 /**
+ * Shade behind the name and title only, so the face stays at full brightness.
+ *
+ * It fades in over the top padding and reaches 55% black before the first line
+ * of text, however many lines there are. That keeps white text above the 4.5:1
+ * contrast minimum even over a pure white shirt or placeholder image.
+ */
+const CAPTION_SHADE =
+  'pt-11 bg-[linear-gradient(to_bottom,transparent,rgb(0_0_0/0.55)_2.5rem,rgb(0_0_0/0.72))]';
+
+/**
  * Whether an `<img>` has already finished with its current `src`.
  *
  * `onError` cannot be relied on alone: a **cached** failure completes before
@@ -115,11 +125,11 @@ function StaffPhoto({
 /**
  * Name and title over the photo.
  *
- * Photos show at full brightness and darken slightly on hover, which is the
- * card's only affordance — there is no button. This matches the legacy widget,
- * which dropped its permanent dark layer in October 2026. The hover layer is
- * literal black and the text literal white rather than theme tokens, because
- * both sit over a photograph whose colours no token can predict.
+ * Only the caption is shaded. The rest of the photo shows at full brightness and
+ * darkens slightly on hover, which is the card's only affordance — there is no
+ * button. The shades are literal black and the text literal white rather than
+ * theme tokens, because they sit over a photograph whose colours no token can
+ * predict.
  */
 function StaffCaption({
   name,
@@ -136,7 +146,7 @@ function StaffCaption({
         aria-hidden="true"
         className="absolute inset-0 bg-black opacity-0 transition-opacity duration-200 group-hover:opacity-20"
       />
-      <div className="absolute inset-x-0 bottom-0 p-4 text-center">
+      <div className={cn('absolute inset-x-0 bottom-0 px-4 pb-4 text-center', CAPTION_SHADE)}>
         <h3 className="font-sans text-base leading-snug font-bold text-balance text-white">
           {name}
         </h3>

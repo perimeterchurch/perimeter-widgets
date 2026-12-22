@@ -220,6 +220,12 @@ describe('staff-directory App', () => {
     expect(photo).toHaveClass('relative');
   });
 
+  it('shades the caption so it is readable over a light photo', () => {
+    renderApp();
+    const caption = screen.getByRole('heading', { level: 3 }).parentElement;
+    expect(caption?.className).toContain('linear-gradient');
+  });
+
   it('keeps the initials tile shaded so the white caption is readable', () => {
     hooks.staff = staffResult([{ ...MEMBER, photoUrl: null }]);
     renderApp();
