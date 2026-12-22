@@ -12,6 +12,12 @@ import { contactUrl, formatMinistries, formatPositionTitles, initials } from '..
 const PHOTO_BOX = 'relative w-full overflow-hidden aspect-[4/5] bg-muted';
 
 /**
+ * Darkens the empty tile so the caption's white text stays readable where there
+ * is no photo: under a photo that is still loading, and on the initials tile.
+ */
+const TILE_SHADE = 'absolute inset-0 bg-black/50';
+
+/**
  * Whether an `<img>` has already finished with its current `src`.
  *
  * `onError` cannot be relied on alone: a **cached** failure completes before
@@ -44,9 +50,10 @@ export function resolveCachedImageState(img: {
  * `opacity-100`, and it broke on a real page: a full directory is ~200 photos,
  * so that produced ~200 concurrent CSS opacity transitions, and the browser left
  * every one of them `playState: "running"` at opacity 0 long past their 300ms —
- * a grid of blank tiles over fully-decoded images. The box's own `bg-muted` is
- * the placeholder instead: an opaque JPEG simply paints over it when it arrives,
- * which needs no state, no animation, and cannot get stuck.
+ * a grid of blank tiles over fully-decoded images. The shaded box is the
+ * placeholder instead: an opaque photo simply paints over it when it arrives,
+ * which needs no state, no animation, and cannot get stuck. The image is
+ * `relative` so that it paints above the shade, never under it.
  */
 function StaffPhoto({
   src,
@@ -85,18 +92,20 @@ function StaffPhoto({
         >
           {initials(name)}
         </span>
+        <div aria-hidden="true" className={TILE_SHADE} />
       </div>
     );
   }
 
   return (
     <div className={PHOTO_BOX}>
+      <div aria-hidden="true" className={TILE_SHADE} />
       <img
         ref={imgRef}
         src={currentSrc}
         alt={name}
         loading="lazy"
-        className="block h-full w-full object-cover"
+        className="relative block h-full w-full object-cover"
         onError={handleError}
       />
     </div>
@@ -104,12 +113,13 @@ function StaffPhoto({
 }
 
 /**
- * Name and title over the photo, on the dark scrim that makes them readable.
+ * Name and title over the photo.
  *
- * The scrim is a literal black overlay rather than a theme token, and the text
- * is literal white: this is the legacy widget's design, and both sit over a
- * photograph whose colours no token can predict. It lightens on hover, which is
- * the card's only affordance — there is no button.
+ * Photos show at full brightness and darken slightly on hover, which is the
+ * card's only affordance — there is no button. This matches the legacy widget,
+ * which dropped its permanent dark layer in October 2026. The hover layer is
+ * literal black and the text literal white rather than theme tokens, because
+ * both sit over a photograph whose colours no token can predict.
  */
 function StaffCaption({
   name,
@@ -124,7 +134,7 @@ function StaffCaption({
     <>
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-black/50 transition-opacity duration-200 group-hover:opacity-40"
+        className="absolute inset-0 bg-black opacity-0 transition-opacity duration-200 group-hover:opacity-20"
       />
       <div className="absolute inset-x-0 bottom-0 p-4 text-center">
         <h3 className="font-sans text-base leading-snug font-bold text-balance text-white">

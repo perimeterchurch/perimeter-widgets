@@ -206,6 +206,28 @@ describe('staff-directory App', () => {
     expect(screen.getByRole('img')).toHaveAttribute('src', 'https://example.org/default.png');
   });
 
+  it('leaves photos undimmed until the card is hovered', () => {
+    const { container } = renderApp();
+    const layers = [...container.querySelectorAll('li [aria-hidden="true"].absolute')];
+    const photo = screen.getByRole('img', { name: 'Adriel Abella' });
+    const inFront = layers.filter(
+      (layer) => photo.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(inFront).toHaveLength(1);
+    expect(inFront[0]).toHaveClass('opacity-0', 'group-hover:opacity-20');
+    // The shade sits behind the photo, for the caption while it loads.
+    expect(layers).toHaveLength(2);
+    expect(photo).toHaveClass('relative');
+  });
+
+  it('keeps the initials tile shaded so the white caption is readable', () => {
+    hooks.staff = staffResult([{ ...MEMBER, photoUrl: null }]);
+    renderApp();
+    expect(screen.getByText('AA').parentElement?.querySelector('.absolute')).toHaveClass(
+      'bg-black/50',
+    );
+  });
+
   it('caps the grid at maxStaff', () => {
     hooks.staff = staffResult([MEMBER, TWO_ROLE_MEMBER]);
     renderApp({ maxStaff: 1 });
